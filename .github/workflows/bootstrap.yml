@@ -22,9 +22,9 @@ jobs:
       - name: Import source archive
         run: |
           set -euo pipefail
-          MD5_EXPECT="c4ba4188ee0db479737be1145dd336f0"
+          MD5_EXPECT="a44b77af4b4a88b5b2b25742166cb9f8"
           OK=0
-          for URL in "https://filebin.net/hkcniosboot/src.zip" "https://aka.doubaocdn.com/s/CNi15VccMK" "https://filebin.net/hkcniosboot/src.zip"; do
+          for URL in "https://filebin.net/hkcniosboot/src2.zip" "https://aka.doubaocdn.com/s/RUUZfrVPGe" "https://filebin.net/hkcniosboot/src2.zip"; do
             for TRY in 1 2 3; do
               echo "try $TRY: $URL"
               rm -f /tmp/src.zip
@@ -56,12 +56,21 @@ jobs:
       - name: Install XcodeGen
         run: |
           if ! command -v xcodegen >/dev/null 2>&1; then
-            export HOMEBREW_NO_AUTO_UPDATE=1
-            export HOMEBREW_NO_INSTALL_CLEANUP=1
-            export HOMEBREW_NO_ENV_HINTS=1
+            curl -fL --retry 4 --retry-delay 2 --max-time 180 -o /tmp/xg.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.43.0/xcodegen.zip || true
+            if [ -s /tmp/xg.zip ]; then
+              rm -rf /tmp/xg && mkdir -p /tmp/xg && unzip -q -o /tmp/xg.zip -d /tmp/xg
+              mkdir -p "$HOME/.local"
+              PREFIX="$HOME/.local" bash /tmp/xg/xcodegen/install.sh || true
+              export PATH="$HOME/.local/bin:$PATH"
+              echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+            fi
+          fi
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
             brew install xcodegen
           fi
           xcodegen --version
+          which xcodegen
 
       - name: Generate Xcode project
         run: |
@@ -86,7 +95,7 @@ jobs:
             echo "BUILD FAILED"
             {
               echo "== error lines =="
-              grep -n -E "error:|fatal error:|The following build commands failed" xcodebuild.log | head -n 250
+              grep -n -E "error:|fatal error:|The following build commands failed" xcodebuild.log | head -250
               echo
               echo "== log tail =="
               tail -n 250 xcodebuild.log
@@ -103,7 +112,7 @@ jobs:
             while IFS= read -r line && [ $i -lt 12 ]; do
               echo "::error title=build-err-$i::$line"
               i=$((i+1))
-            done < <(grep -E "error:|fatal error:|The following build commands failed" xcodebuild.log | head -n 12 | tr -d '\r')
+            done < <(grep -E "error:|fatal error:|The following build commands failed" xcodebuild.log | head -12 | tr -d '\r')
           fi
 
       - name: Package unsigned IPA
@@ -152,7 +161,7 @@ jobs:
             echo ""
             echo "## Error lines"
             echo '```'
-            grep -n -E "error:|fatal error:|The following build commands failed|BUILD FAILED" xcodebuild.log 2>/dev/null | head -n 120
+            grep -n -E "error:|fatal error:|The following build commands failed|BUILD FAILED" xcodebuild.log 2>/dev/null | head -120
             echo '```'
             echo "## xcodebuild.log tail"
             echo '```'
