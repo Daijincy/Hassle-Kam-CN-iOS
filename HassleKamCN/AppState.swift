@@ -28,8 +28,8 @@ final class AppState: ObservableObject {
     @Published var busyText = "正在处理"
     @Published var busyProgress: Double?
     @Published var countdown: Int?
-    @Published var lastPhoto: UIImage?
-    @Published var recentPhotos: [UIImage] = []
+    @Published var lastPhoto: UIImage?      // 最近一张成片的缩略图
+    @Published var recentPhotos: [UIImage] = []   // 相册网格缩略图（已降采样，避免整张 12MP 原图驻留内存）
     @Published var pendingFirstExposure: UIImage?
     @Published var ev: Double = 0.0
     @Published var zoomFactor: Double = 1.0
@@ -42,11 +42,13 @@ final class AppState: ObservableObject {
     private var toastWork: DispatchWorkItem?
     private var captureCancelled = false
     private var collectedRaw: Data?
+    private var recentURLs: [URL] = []
+    private var countdownToken = 0
+    private var viewerLoading = false
 
     init() {
         showWelcome = !settings.welcomeSeen
-        recentPhotos = LocalGallery.loadRecent()
-        lastPhoto = recentPhotos.first
+        refreshGallery()
         engine.grade = settings.grade
 
         settings.objectWillChange
@@ -100,6 +102,50 @@ final class AppState: ObservableObject {
     var aspectLabel: String {
         if settings.skin == .xpan { return "XPAN · 65:24" }
         return settings.aspect169 ? "X2D II · 16:9" : "X2D II · 4:3"
+    }
+
+    /// 重新加载应用内相册缩略图（后台降采样，主线程只更新结果）
+    func refreshGallery() {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let urls = LocalGallery.recentURLs(limit: 24)
+            let thumbs = urls.compactMap { LocalGallery.downsample(url: $0, maxPixel: 480) }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.recentURLs = urls
+                self.recentPhotos = thumbs
+                self.lastPhoto = thumbs.first
+            }
+        }
+    }
+
+    /// 点开相册网格中的第 index 张：后台读取原尺寸成片再全屏显示
+    func openViewer(at index: Int) {
+        guard index >= 0, index < recentURLs.count, !viewerLoading else { return }
+        let url = recentURLs[index]
+        let fallback = index < recentPhotos.count ? recentPhotos[index] : nil
+        viewerLoading = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let full = LocalGallery.loadFull(url: url) ?? fallback
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.viewerLoading = false
+                if let full = full {
+                    self.viewerImage = full
+                } else {
+                    self.showToast("无法打开这张照片")
+                }
+            }
+        }
+    }
+
+    /// 恢复默认设置（同时清理双重曝光未完成的第一张、EV、变焦）
+    func resetAllSettings() {
+        pendingFirstExposure = nil
+        settings.reset()
+        setEV(0)
+        zoomFactor = 1.0
+        engine.resetZoom()
+        showToast("已恢复默认设置")
     }
 
     // MARK: 轻提示
@@ -225,7 +271,13 @@ final class AppState: ObservableObject {
             closePanel()
             return
         }
-        if countdown != nil { return }
+        if countdown != nil {
+            // 倒计时期间再按一次快门 = 取消倒计时
+            countdownToken += 1
+            countdown = nil
+            showToast("已取消倒计时")
+            return
+        }
         let delay = settings.timerSeconds
         if delay > 0 {
             runCountdown(from: delay) { [weak self] in
@@ -237,16 +289,21 @@ final class AppState: ObservableObject {
     }
 
     private func runCountdown(from seconds: Int, completion: @escaping () -> Void) {
-        countdown = seconds
-        if seconds <= 0 {
+        countdownToken += 1
+        tickCountdown(remaining: seconds, token: countdownToken, completion: completion)
+    }
+
+    private func tickCountdown(remaining: Int, token: Int, completion: @escaping () -> Void) {
+        guard token == countdownToken else { return }
+        if remaining <= 0 {
             countdown = nil
             completion()
             return
         }
+        countdown = remaining
         AudioServicesPlaySystemSound(1057)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-            guard let self = self else { return }
-            self.runCountdown(from: seconds - 1, completion: completion)
+            self?.tickCountdown(remaining: remaining - 1, token: token, completion: completion)
         }
     }
 
@@ -316,7 +373,9 @@ final class AppState: ObservableObject {
         playShutter()
         let offsets: [Double] = [-0.8, 0.0, 0.8]
         let flash = settings.flashOn
-        let wantRaw = settings.saveRaw && mode == .hqRaw
+        // HQ RAW 模式本身就必须返回 RAW 数据（不再依赖设置里的“同时保存 RAW”开关）；
+        // 其他模式（HQ / UP）在开关打开时顺带保存中间帧的 RAW。
+        let wantRaw = (mode == .hqRaw) || settings.saveRaw
 
         func step(_ index: Int) {
             if captureCancelled || index >= offsets.count {
@@ -417,8 +476,9 @@ final class AppState: ObservableObject {
                 self.engine.capturePhoto(flashOn: flash, raw: false) { result in
                     switch result {
                     case .success(let photo):
-                        let graded = ImagePipeline.processPhoto(photo.image, grade: self.currentGrade)
-                        self.bracketFrames.append(graded)
+                        // 注意：这里先不入滤镜。夜景会在 finishNightArt 里由 nightEnhance 统一套一次配方；
+                        // 若这里再调 processPhoto，会造成滤镜被叠加两次（对比/饱和/色温全部翻倍）。
+                        self.bracketFrames.append(photo.image)
                     case .failure(let error):
                         if self.bracketFrames.isEmpty {
                             self.isBusy = false
@@ -538,34 +598,47 @@ final class AppState: ObservableObject {
 
     // MARK: 统一成片与保存
 
-    private func finishPhoto(_ image: UIImage, raw: Data?, mode: CaptureMode, toastText: String? = nil, alreadyGraded: Bool = true) {
+    private func finishPhoto(_ image: UIImage, raw: Data?, mode: CaptureMode, toastText: String? = nil) {
         busyText = "正在保存"
-        var output = image
+        // 在主线程快照所有需要的参数，随后把裁切 / 相框 / 写盘等重活放到后台队列，
+        // 避免 1200 万像素的 CoreImage + UIGraphicsImageRenderer 阻塞 UI。
         let aspect = currentAspect
-        output = ImagePipeline.crop(output, toAspect: aspect)
-        if settings.frameEnabled {
-            output = ImagePipeline.composeFrame(image: output, style: settings.frameStyle, settings: settings, mode: mode, aspect: aspect, ev: ev)
-        }
-        LocalGallery.save(image: output)
-        let saved = output
-        DispatchQueue.main.async {
-            self.lastPhoto = saved
-            self.recentPhotos = LocalGallery.loadRecent()
-        }
-        PhotoSaver.save(image: output, rawData: raw) { [weak self] result in
+        let frameOn = settings.frameEnabled
+        let style = settings.frameStyle
+        let snapGrade = settings.grade
+        let skin = settings.skin
+        let wide169 = settings.aspect169
+        let wmOn = settings.watermarkEnabled
+        let modelName = settings.watermarkName
+        let evNow = ev
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            var output = ImagePipeline.crop(image, toAspect: aspect)
+            if frameOn {
+                output = ImagePipeline.composeFrame(image: output, style: style, mode: mode, aspect: aspect, ev: evNow,
+                                                    grade: snapGrade, skin: skin, wide169: wide169,
+                                                    watermarkEnabled: wmOn, model: modelName)
+            }
+            LocalGallery.save(image: output)
             DispatchQueue.main.async {
-                guard let self = self else { return }
-                self.isBusy = false
-                self.busyProgress = nil
-                switch result {
-                case .success:
-                    if let t = toastText {
-                        self.showToast(t + " · 已保存到相册")
-                    } else {
-                        self.showToast("已保存到相册 · " + mode.title)
+                self.refreshGallery()
+                PhotoSaver.save(image: output, rawData: raw) { [weak self] result in
+                    DispatchQueue.main.async {
+                        guard let self = self else { return }
+                        self.isBusy = false
+                        self.busyProgress = nil
+                        switch result {
+                        case .success:
+                            if let t = toastText {
+                                self.showToast(t + " · 已保存到相册")
+                            } else {
+                                self.showToast("已保存到相册 · " + mode.title)
+                            }
+                        case .failure(let error):
+                            self.showToast(error.localizedDescription + "（已存入应用内相册）")
+                        }
                     }
-                case .failure(let error):
-                    self.showToast(error.localizedDescription + "（已存入应用内相册）")
                 }
             }
         }

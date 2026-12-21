@@ -230,7 +230,8 @@ final class ImagePipeline {
         if valid.count == 1 { return first }
         let firstCI = toCIImage(first)
         let extent = firstCI.extent
-        let weight = min(0.72, 1.28 / Double(valid.count))
+        // 各帧权重之和归一化为 1.0（之前是 1.28，合成后会整体过曝约 +0.36 EV）
+        let weight = min(0.72, 1.0 / Double(valid.count))
         var acc: CIImage?
         for frame in valid {
             var ci = toCIImage(frame)
@@ -334,15 +335,18 @@ final class ImagePipeline {
     }
 
     /// 生成带相框 / 水印的成片
-    static func composeFrame(image: UIImage, style: FrameStyle, settings: SettingsStore, mode: CaptureMode, aspect: CGFloat, ev: Double = 0.0) -> UIImage {
+    /// 生成带相框 / 水印的成片（纯值参数，可在后台线程安全调用）
+    static func composeFrame(image: UIImage, style: FrameStyle, mode: CaptureMode, aspect: CGFloat, ev: Double,
+                             grade gradeIn: GradeSettings, skin: CameraSkin, wide169: Bool,
+                             watermarkEnabled: Bool, model name: String) -> UIImage {
         if style == .none { return image }
         let photo = normalized(image)
         let W = photo.size.width
         let H = photo.size.height
-        var grade = settings.grade
+        var grade = gradeIn
         grade.ev = ev
-        let info = infoLine(skin: settings.skin, mode: mode, grade: grade, wide169: settings.aspect169)
-        let model = settings.watermarkName.isEmpty ? "Hassle Kam CN" : settings.watermarkName
+        let info = infoLine(skin: skin, mode: mode, grade: grade, wide169: wide169)
+        let model = name.isEmpty ? "Hassle Kam CN" : name
         let paper = UIColor(red: 0.957, green: 0.945, blue: 0.925, alpha: 1.0)
         let ink = UIColor(red: 0.10, green: 0.10, blue: 0.11, alpha: 1.0)
         let softInk = UIColor(red: 0.36, green: 0.36, blue: 0.38, alpha: 1.0)
@@ -355,7 +359,7 @@ final class ImagePipeline {
             format.opaque = true
             return UIGraphicsImageRenderer(size: CGSize(width: W, height: H), format: format).image { _ in
                 photo.draw(in: CGRect(x: 0, y: 0, width: W, height: H))
-                let text = settings.watermarkEnabled ? "\(model)   |   HASSELBLAD" : "HASSELBLAD"
+                let text = watermarkEnabled ? "\(model)   |   HASSELBLAD" : "HASSELBLAD"
                 let sh = max(14.0, W * 0.026)
                 drawText(text, font: serifRegular(sh), color: UIColor.white.withAlphaComponent(0.92), tracking: 1.2, alignment: .right,
                          rect: CGRect(x: W * 0.05, y: H - sh * 2.4, width: W * 0.9, height: sh * 1.6))
@@ -406,7 +410,7 @@ final class ImagePipeline {
                         ctx.cgContext.fillEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
                     }
                 }
-                if settings.watermarkEnabled {
+                if watermarkEnabled {
                     let line = "\(model)  ·  \(info)"
                     drawText(line, font: UIFont.systemFont(ofSize: bottom * 0.24, weight: .regular), color: softInk, tracking: 0.6,
                              rect: CGRect(x: side, y: top + H + bottom * 0.12, width: W, height: bottom * 0.36))
@@ -432,7 +436,7 @@ final class ImagePipeline {
                          alignment: .left, rect: CGRect(x: side, y: top * 0.22, width: W * 0.5, height: top * 0.6))
                 drawText("H A S S E L B L A D", font: serifRegular(top * 0.26), color: softInk, tracking: 1.6, alignment: .center,
                          rect: CGRect(x: side, y: top * 0.28, width: W, height: top * 0.5))
-                if settings.watermarkEnabled {
+                if watermarkEnabled {
                     drawText(info, font: UIFont.systemFont(ofSize: bottom * 0.22, weight: .regular), color: softInk, tracking: 0.5,
                              rect: CGRect(x: side, y: top + H + bottom * 0.2, width: W, height: bottom * 0.3))
                     drawText(model, font: UIFont.systemFont(ofSize: bottom * 0.24, weight: .semibold), color: ink, tracking: 1.0,
@@ -452,7 +456,7 @@ final class ImagePipeline {
                 UIColor(red: 0.98, green: 0.975, blue: 0.965, alpha: 1.0).setFill()
                 ctx.cgContext.fill(CGRect(origin: .zero, size: canvas))
                 photo.draw(in: CGRect(x: side, y: top, width: W, height: H))
-                if settings.watermarkEnabled {
+                if watermarkEnabled {
                     drawText("\(model)  |  \(info)", font: UIFont.monospacedSystemFont(ofSize: top * 0.42, weight: .medium), color: softInk, tracking: 0.4, alignment: .right,
                              rect: CGRect(x: side, y: top * 0.24, width: W, height: top * 0.62))
                 }
@@ -478,7 +482,7 @@ final class ImagePipeline {
                 photo.draw(in: CGRect(x: side, y: top, width: W, height: H))
                 drawText("H A S S E L B L A D", font: serifBoldItalic(top * 0.36), color: UIColor.white.withAlphaComponent(0.94), tracking: 2.2,
                          rect: CGRect(x: 0, y: top * 0.20, width: canvas.width, height: top * 0.6))
-                if settings.watermarkEnabled {
+                if watermarkEnabled {
                     drawText(model, font: UIFont.systemFont(ofSize: bottom * 0.24, weight: .semibold), color: UIColor.white.withAlphaComponent(0.95), tracking: 1.0,
                              rect: CGRect(x: 0, y: top + H + bottom * 0.14, width: canvas.width, height: bottom * 0.3))
                     drawText(info, font: UIFont.systemFont(ofSize: bottom * 0.19, weight: .regular), color: UIColor.white.withAlphaComponent(0.75), tracking: 0.5,

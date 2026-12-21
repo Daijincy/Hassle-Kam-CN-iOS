@@ -140,6 +140,12 @@ final class CameraEngine: NSObject, ObservableObject {
             if self.session.canAddOutput(self.photoOutput) {
                 self.session.addOutput(self.photoOutput)
                 self.photoOutput.isHighResolutionCaptureEnabled = true
+                // 设置允许的最高画质优先级，后面 capturePhoto 里把单次请求设为 .quality 才不会抛异常
+                self.photoOutput.maxPhotoQualityPrioritization = .quality
+                // 必须显式开启 ProRAW，否则 availableRawPhotoPixelFormatTypes 为空，HQ RAW 永远拿不到 DNG
+                if self.photoOutput.isAppleProRAWSupported {
+                    self.photoOutput.isAppleProRAWEnabled = true
+                }
             }
 
             self.videoOutput.videoSettings = [
@@ -261,7 +267,7 @@ final class CameraEngine: NSObject, ObservableObject {
             self.processingError = nil
 
             var settings: AVCapturePhotoSettings
-            if raw, self.photoOutput.isAppleProRAWSupported, let rawType = self.photoOutput.availableRawPhotoPixelFormatTypes.first {
+            if raw, self.photoOutput.isAppleProRAWSupported, self.photoOutput.isAppleProRAWEnabled, let rawType = self.photoOutput.availableRawPhotoPixelFormatTypes.first {
                 settings = AVCapturePhotoSettings(rawPixelFormatType: rawType, processedFormat: [AVVideoCodecKey: AVVideoCodecType.jpeg])
             } else {
                 settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
@@ -270,6 +276,7 @@ final class CameraEngine: NSObject, ObservableObject {
                 settings.flashMode = flashOn ? .on : .off
             }
             settings.photoQualityPrioritization = .quality
+            // 高分辨率拍照与画质优先同时开启时，系统要求关闭“快速拍摄优先”
             if let conn = self.photoOutput.connection(with: .video), conn.isVideoOrientationSupported {
                 conn.videoOrientation = self.currentAVOrientation
             }
@@ -299,33 +306,42 @@ extension CameraEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
 // MARK: - 拍照回调
 
 extension CameraEngine: AVCapturePhotoCaptureDelegate {
+    // AVFoundation 在内部串行队列回调 delegate；统一转到 sessionQueue 串行处理，
+    // 保证与 capturePhoto 里对 photoCompletion / processingImage 的读写不发生竞争，
+    // 同时保持 didFinishProcessingPhoto → didFinishCaptureFor 的先后顺序。
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
-        if let error = error {
-            processingError = error
-            return
-        }
-        if let data = photo.fileDataRepresentation(), let img = UIImage(data: data) {
-            processingImage = img
+        sessionQueue.async {
+            if let error = error {
+                self.processingError = error
+                return
+            }
+            if let data = photo.fileDataRepresentation(), let img = UIImage(data: data) {
+                self.processingImage = img
+            }
         }
     }
 
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingRawPhoto rawPhoto: AVCapturePhoto, error: Error?) {
-        if let data = rawPhoto.fileDataRepresentation() {
-            processingRaw = data
+        sessionQueue.async {
+            if let data = rawPhoto.fileDataRepresentation() {
+                self.processingRaw = data
+            }
         }
     }
 
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings, error: Error?) {
-        let completion = photoCompletion
-        photoCompletion = nil
-        let img = processingImage
-        let raw = processingRaw
-        let err = error ?? processingError
-        DispatchQueue.main.async {
-            if let img = img {
-                completion?(.success(CapturedPhoto(image: img, rawData: raw)))
-            } else {
-                completion?(.failure(err ?? CameraError.captureFailed))
+        sessionQueue.async {
+            let completion = self.photoCompletion
+            self.photoCompletion = nil
+            let img = self.processingImage
+            let raw = self.processingRaw
+            let err = error ?? self.processingError
+            DispatchQueue.main.async {
+                if let img = img {
+                    completion?(.success(CapturedPhoto(image: img, rawData: raw)))
+                } else {
+                    completion?(.failure(err ?? CameraError.captureFailed))
+                }
             }
         }
     }
@@ -354,6 +370,11 @@ extension CameraEngine: AVCaptureFileOutputRecordingDelegate {
                     }
                 }
                 self.session.commitConfiguration()
+            }
+            // 未成功挂上 movieOutput 时直接报错，避免 startRecording 抛异常
+            guard self.session.outputs.contains(self.movieOutput) else {
+                DispatchQueue.main.async { completion(.failure(CameraError.recordingFailed)) }
+                return
             }
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("liveart_\(UUID().uuidString).mov")
             self.movieCompletion = completion

@@ -402,6 +402,11 @@ struct PalettePanel: View {
 struct SettingsPanel: View {
     @EnvironmentObject var app: AppState
 
+    /// 从 Bundle 读取版本号（Info.plist 的 CFBundleShortVersionString 来自 MARKETING_VERSION）
+    private static var versionText: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.1"
+    }
+
     private func bind<T>(_ keyPath: ReferenceWritableKeyPath<SettingsStore, T>) -> Binding<T> {
         Binding(
             get: { app.settings[keyPath: keyPath] },
@@ -411,7 +416,7 @@ struct SettingsPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PanelHeader(title: "设置", subtitle: "Hassle Kam CN · iOS 版 v1.0.0")
+            PanelHeader(title: "设置", subtitle: "Hassle Kam CN · iOS 版 v\(Self.versionText)")
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
 
@@ -557,7 +562,7 @@ struct SettingsPanel: View {
                                 Text("Hassle Kam CN")
                                     .font(.system(size: 12.5, weight: .bold))
                                     .foregroundColor(HKColor.textPrimary)
-                                Text("v1.0.0 · 基于安卓汉化版 v8.0 Noel 重构的 iOS 版本")
+                                Text("v\(Self.versionText) · 基于安卓汉化版 v8.0 Noel 重构的 iOS 版本")
                                     .font(.system(size: 9.5))
                                     .foregroundColor(HKColor.textSecondary)
                                     .lineLimit(2)
@@ -578,11 +583,7 @@ struct SettingsPanel: View {
                             .buttonStyle(.plain)
 
                             Button {
-                                app.settings.reset()
-                                app.setEV(0)
-                                app.zoomFactor = 1.0
-                                app.engine.resetZoom()
-                                app.showToast("已恢复默认设置")
+                                app.resetAllSettings()
                             } label: {
                                 Text("重置所有设置")
                                     .font(.system(size: 11, weight: .bold))
@@ -684,9 +685,9 @@ struct GalleryPanel: View {
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
                     LazyVGrid(columns: columns, spacing: 6) {
-                        ForEach(Array(app.recentPhotos.enumerated()), id: \.offset) { _, img in
+                        ForEach(Array(app.recentPhotos.enumerated()), id: \.offset) { idx, img in
                             Button {
-                                app.viewerImage = img
+                                app.openViewer(at: idx)
                             } label: {
                                 Color.clear
                                     .aspectRatio(1, contentMode: .fit)

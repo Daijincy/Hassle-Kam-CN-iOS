@@ -1,5 +1,6 @@
 import UIKit
 import Photos
+import ImageIO
 
 enum PhotoError: LocalizedError {
     case denied
@@ -28,8 +29,11 @@ enum PhotoSaver {
         return result.firstObject
     }
 
+    /// 保存一张成片（JPEG），若带 RAW 数据则作为同一张照片的 alternatePhoto（.dng）写入。
+    /// 注意：Photos 框架不允许同一个 PHAssetCreationRequest 里放两个 `.photo` 资源，
+    /// RAW 必须用 `.alternatePhoto`，并且要在**同一次** performChanges 里直接挂进相簿。
     static func save(image: UIImage, rawData: Data?, completion: @escaping (Result<Void, Error>) -> Void) {
-        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+        PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
             guard status == .authorized || status == .limited else {
                 DispatchQueue.main.async { completion(.failure(PhotoError.denied)) }
                 return
@@ -46,60 +50,73 @@ enum PhotoSaver {
                 }
             }
 
-            var assetPlaceholder: PHObjectPlaceholder?
             let existing = fetchAlbum()
-
+            var assetPlaceholder: PHObjectPlaceholder?
             PHPhotoLibrary.shared().performChanges({
                 let req = PHAssetCreationRequest.forAsset()
                 req.addResource(with: .photo, data: jpeg, options: nil)
                 if let r = rawURL {
-                    req.addResource(with: .photo, fileURL: r, options: nil)
+                    let opts = PHAssetResourceCreationOptions()
+                    opts.uniformTypeIdentifier = "com.adobe.dng"
+                    req.addResource(with: .alternatePhoto, fileURL: r, options: opts)
                 }
-                assetPlaceholder = req.placeholderForCreatedAsset
-                if existing == nil {
-                    let c = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: albumName)
-                    _ = c.placeholderForCreatedAssetCollection
+                let ph = req.placeholderForCreatedAsset
+                assetPlaceholder = ph
+                if let ph = ph {
+                    if let album = existing, let change = PHAssetCollectionChangeRequest(for: album) {
+                        change.addAssets([ph] as NSArray)
+                    } else {
+                        let created = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: albumName)
+                        created.addAssets([ph] as NSArray)
+                    }
                 }
             }, completionHandler: { success, error in
-                if let error = error {
-                    DispatchQueue.main.async { completion(.failure(error)) }
-                    return
+                if let rawURL {
+                    try? FileManager.default.removeItem(at: rawURL)
                 }
-                guard success else {
-                    DispatchQueue.main.async { completion(.failure(PhotoError.saveFailed)) }
-                    return
-                }
-                if let placeholder = assetPlaceholder, let album = fetchAlbum() {
-                    PHPhotoLibrary.shared().performChanges({
-                        if let change = PHAssetCollectionChangeRequest(for: album) {
-                            let assets = PHAsset.fetchAssets(withLocalIdentifiers: [placeholder.localIdentifier], options: nil)
-                            change.addAssets(assets)
-                        }
-                    }, completionHandler: { _, _ in
-                        DispatchQueue.main.async { completion(.success(())) }
-                    })
-                } else {
-                    DispatchQueue.main.async { completion(.success(())) }
+                DispatchQueue.main.async {
+                    if let error = error {
+                        completion(.failure(error))
+                    } else if success {
+                        completion(.success(()))
+                    } else {
+                        completion(.failure(PhotoError.saveFailed))
+                    }
                 }
             })
         }
     }
 
+    /// 保存 3 秒动态短片；保存结束后清理临时 .mov 文件
     static func saveMovie(url: URL, completion: @escaping (Result<Void, Error>) -> Void) {
-        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+        PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
             guard status == .authorized || status == .limited else {
                 DispatchQueue.main.async { completion(.failure(PhotoError.denied)) }
                 return
             }
+            let existing = fetchAlbum()
             PHPhotoLibrary.shared().performChanges({
                 let req = PHAssetCreationRequest.forAsset()
-                req.addResource(with: .video, fileURL: url, options: nil)
+                let opts = PHAssetResourceCreationOptions()
+                opts.shouldMoveFile = false
+                req.addResource(with: .video, fileURL: url, options: opts)
+                if let ph = req.placeholderForCreatedAsset {
+                    if let album = existing, let change = PHAssetCollectionChangeRequest(for: album) {
+                        change.addAssets([ph] as NSArray)
+                    } else {
+                        let created = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: albumName)
+                        created.addAssets([ph] as NSArray)
+                    }
+                }
             }, completionHandler: { success, error in
+                try? FileManager.default.removeItem(at: url)
                 DispatchQueue.main.async {
                     if let error = error {
                         completion(.failure(error))
-                    } else {
+                    } else if success {
                         completion(.success(()))
+                    } else {
+                        completion(.failure(PhotoError.saveFailed))
                     }
                 }
             })
@@ -107,7 +124,7 @@ enum PhotoSaver {
     }
 }
 
-// MARK: - 应用内相册（Documents/HassleKamCN 缩略图缓存）
+// MARK: - 应用内相册（Documents/HassleKamCN 成片 + 降采样缩略图）
 
 enum LocalGallery {
 
@@ -120,14 +137,21 @@ enum LocalGallery {
         return dir
     }
 
-    static func save(image: UIImage) {
-        guard let data = image.jpegData(compressionQuality: 0.9) else { return }
-        let url = directory.appendingPathComponent("HKCN_\(Int(Date().timeIntervalSince1970 * 1000)).jpg")
-        try? data.write(to: url)
+    @discardableResult
+    static func save(image: UIImage) -> URL? {
+        guard let data = image.jpegData(compressionQuality: 0.92) else { return nil }
+        let name = "HKCN_\(Int(Date().timeIntervalSince1970 * 1000))_\(UUID().uuidString.prefix(6)).jpg"
+        let url = directory.appendingPathComponent(name)
+        do {
+            try data.write(to: url)
+            return url
+        } catch {
+            return nil
+        }
     }
 
-    /// 返回按时间倒序排列的最近图片
-    static func loadRecent(limit: Int = 24) -> [UIImage] {
+    /// 成片文件 URL，按时间倒序（最新在前）
+    static func recentURLs(limit: Int = 24) -> [URL] {
         guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.creationDateKey]) else {
             return []
         }
@@ -136,6 +160,33 @@ enum LocalGallery {
             let db = (try? b.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date.distantPast
             return da > db
         }
-        return sorted.prefix(limit).compactMap { UIImage(contentsOfFile: $0.path) }
+        return Array(sorted.prefix(limit))
+    }
+
+    /// 用 ImageIO 生成降采样缩略图，避免把 1200 万像素原图整张解码进内存
+    static func downsample(url: URL, maxPixel: CGFloat) -> UIImage? {
+        let opts: [CFString: Any] = [
+            kCGImageSourceShouldCache: false
+        ]
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, opts as CFDictionary) else { return nil }
+        let thumbOpts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg)
+    }
+
+    /// 相册网格用的缩略图列表（与 recentURLs 顺序一致）
+    static func loadRecent(limit: Int = 24) -> [UIImage] {
+        recentURLs(limit: limit).compactMap { downsample(url: $0, maxPixel: 480) }
+    }
+
+    /// 原尺寸成片（用于全屏查看）
+    static func loadFull(url: URL) -> UIImage? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return UIImage(data: data)
     }
 }
