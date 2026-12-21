@@ -40,14 +40,17 @@ jobs:
           if [ "$OK" != "1" ]; then echo "无法下载源码包（校验失败）" >&2; exit 1; fi
           rm -rf /tmp/src && mkdir -p /tmp/src && unzip -q /tmp/src.zip -d /tmp/src
           cp -R /tmp/src/. .
-          rm -f .github/workflows/bootstrap.yml
+          # 注意：GITHUB_TOKEN 无权推送包含 .github/workflows 改动的提交（workflow 文件需 workflows 权限），
+          # 所以不要把 build.yml 放进提交，也不要删除本 bootstrap 文件；build.yml 由仓库维护者另行提交。
+          rm -f .github/workflows/build.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --cached --quiet; then git commit -m "feat: Hassle Kam CN iOS v1.0.0 源码导入"; fi
-          git push origin HEAD:main 2>&1 | tail -n 5 || true
+          git log --oneline -n 2
+          git push origin HEAD:main 2>&1 || echo "PUSH_MAIN_FAILED"
           git tag -f v1.0.0
-          git push -f origin refs/tags/v1.0.0 2>&1 | tail -n 3 || true
+          git push -f origin refs/tags/v1.0.0 2>&1 || echo "PUSH_TAG_FAILED"
           ls -la
 
       - name: Prepare assets (icon / images)
@@ -95,7 +98,7 @@ jobs:
             echo "BUILD FAILED"
             {
               echo "== error lines =="
-              grep -n -E "error:|fatal error:|The following build commands failed" xcodebuild.log | head -250
+              grep -n -E "error:|fatal error:|The following build commands failed" xcodebuild.log | head -n 250
               echo
               echo "== log tail =="
               tail -n 250 xcodebuild.log
@@ -112,7 +115,7 @@ jobs:
             while IFS= read -r line && [ $i -lt 12 ]; do
               echo "::error title=build-err-$i::$line"
               i=$((i+1))
-            done < <(grep -E "error:|fatal error:|The following build commands failed" xcodebuild.log | head -12 | tr -d '\r')
+            done < <(grep -E "error:|fatal error:|The following build commands failed" xcodebuild.log | head -n 12 | tr -d '\r')
           fi
 
       - name: Package unsigned IPA
