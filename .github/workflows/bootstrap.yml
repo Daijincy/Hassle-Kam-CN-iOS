@@ -12,7 +12,7 @@ permissions:
 jobs:
   build:
     name: Import source, build unsigned IPA, publish release
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
 
     steps:
