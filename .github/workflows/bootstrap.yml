@@ -22,10 +22,22 @@ jobs:
       - name: Import source archive
         run: |
           set -euo pipefail
-          curl -fL --retry 4 --retry-delay 2 --max-time 240 -o /tmp/src.zip "https://aka.doubaocdn.com/s/CNi15VccMK"
-          MD5="$(md5 -q /tmp/src.zip)"
-          echo "src md5=$MD5"
-          if [ "$MD5" != "c4ba4188ee0db479737be1145dd336f0" ]; then echo "source checksum mismatch" >&2; exit 1; fi
+          MD5_EXPECT="c4ba4188ee0db479737be1145dd336f0"
+          OK=0
+          for URL in "https://filebin.net/hkcniosboot/src.zip" "https://aka.doubaocdn.com/s/CNi15VccMK" "https://filebin.net/hkcniosboot/src.zip"; do
+            for TRY in 1 2 3; do
+              echo "try $TRY: $URL"
+              rm -f /tmp/src.zip
+              if curl -fL --connect-timeout 15 --retry 2 --retry-delay 2 --max-time 150 -o /tmp/src.zip "$URL"; then
+                M="$(md5 -q /tmp/src.zip || true)"
+                echo "md5=$M"
+                if [ "$M" = "$MD5_EXPECT" ]; then OK=1; break; fi
+              fi
+              sleep 3
+            done
+            if [ "$OK" = "1" ]; then break; fi
+          done
+          if [ "$OK" != "1" ]; then echo "无法下载源码包（校验失败）" >&2; exit 1; fi
           rm -rf /tmp/src && mkdir -p /tmp/src && unzip -q /tmp/src.zip -d /tmp/src
           cp -R /tmp/src/. .
           rm -f .github/workflows/bootstrap.yml
@@ -81,11 +93,12 @@ jobs:
             } > errs.txt
             echo "----- errs.txt (first 120 lines) -----"
             head -n 120 errs.txt
-            URL1="$(curl -sS --max-time 60 -F reqtype=fileupload -F fileToUpload=@errs.txt https://catbox.moe/user/api.php || true)"
-            echo "catbox=$URL1"
-            URL2="$(curl -sS --max-time 60 -T errs.txt https://bashupload.com/errs.txt || true)"
-            echo "bashupload=$URL2"
-            echo "::error title=BUILD_FAILED::errs: $URL1 | $URL2"
+            curl -sS --max-time 25 -F reqtype=fileupload -F fileToUpload=@errs.txt https://catbox.moe/user/api.php > cb.txt 2>/dev/null || true
+            printf 'errs-%s.txt' "$GITHUB_RUN_ID" > errname.txt
+            curl -sS --max-time 30 -X PUT -H "Content-Type: text/plain" --upload-file errs.txt "https://filebin.net/hkcn-ios-errs/$(cat errname.txt)" > /dev/null 2>&1 || true
+            URL1="filebin=https://filebin.net/hkcn-ios-errs/$(cat errname.txt) catbox=$(cat cb.txt 2>/dev/null)"
+            echo "$URL1"
+            echo "::error title=BUILD_FAILED::errs: $URL1"
             i=0
             while IFS= read -r line && [ $i -lt 12 ]; do
               echo "::error title=build-err-$i::$line"
@@ -103,18 +116,18 @@ jobs:
           set -euo pipefail
           ls -la dist/
           IPA=dist/Hassle-Kam-CN-iOS-unsigned.ipa
-          M1="$(curl -sS --max-time 180 -F reqtype=fileupload -F fileToUpload=@$IPA https://catbox.moe/user/api.php || true)"
-          echo "catbox=$M1"
-          M2="$(curl -sS --max-time 180 -T $IPA https://bashupload.com/Hassle-Kam-CN-iOS-unsigned.ipa || true)"
-          echo "bashupload=$M2"
-          M3="$(curl -sS --max-time 180 -F file=@$IPA https://0x0.st || true)"
-          echo "litter=$M3"
-          echo "::error title=IPA_READY::catbox=$M1 | bashupload=$M2 | litter=$M3"
+          curl -sS --max-time 240 -X PUT --upload-file "$IPA" "https://filebin.net/hkcn-ios-ipa/Hassle-Kam-CN-iOS-unsigned.ipa" > filebin_resp.json 2>&1 || true
+          head -c 300 filebin_resp.json || true
+          M1="$(curl -sS --max-time 90 -F reqtype=fileupload -F fileToUpload=@$IPA https://catbox.moe/user/api.php 2>/dev/null || true)"
+          M2="$(curl -sS --max-time 90 -T $IPA https://temp.sh/Hassle-Kam-CN-iOS-unsigned.ipa 2>/dev/null || true)"
+          echo "filebin=https://filebin.net/hkcn-ios-ipa/Hassle-Kam-CN-iOS-unsigned.ipa catbox=$M1 temp=$M2"
+          echo "IPA_MIRRORS filebin=https://filebin.net/hkcn-ios-ipa/Hassle-Kam-CN-iOS-unsigned.ipa catbox=$M1 temp=$M2" > ipa_mirrors.txt
+          echo "::error title=IPA_READY::filebin=https://filebin.net/hkcn-ios-ipa/Hassle-Kam-CN-iOS-unsigned.ipa | catbox=$M1 | temp=$M2"
           {
             echo "## IPA mirrors"
+            echo "- filebin: https://filebin.net/hkcn-ios-ipa/Hassle-Kam-CN-iOS-unsigned.ipa"
             echo "- catbox: $M1"
-            echo "- bashupload: $M2"
-            echo "- litter: $M3"
+            echo "- temp: $M2"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish GitHub Release
