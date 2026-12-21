@@ -1,0 +1,15 @@
+# Xcode / build
+build/
+DerivedData/
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+dist/
+Payload/
+xcodebuild.log
+
+# Assets downloaded at CI time
+HassleKamCN/Resources/
+HassleKamCN/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+
+.DS_Store
