@@ -1,0 +1,17 @@
+name: Dispatch build
+on:
+  push:
+    paths:
+      - .github/workflows/dispatch.yml
+  workflow_dispatch:
+permissions:
+  actions: write
+  contents: read
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Build iOS IPA on v1.0.1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run build.yml --ref v1.0.1 -R "${{ github.repository }}"
