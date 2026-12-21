@@ -1,0 +1,107 @@
+name: Bootstrap source and build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/bootstrap.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Import source, build unsigned IPA, publish release
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Import source archive
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 --retry-delay 2 --max-time 240 -o /tmp/src.zip "https://aka.doubaocdn.com/s/CNi15VccMK"
+          MD5="$(md5 -q /tmp/src.zip)"
+          echo "src md5=$MD5"
+          if [ "$MD5" != "c4ba4188ee0db479737be1145dd336f0" ]; then echo "source checksum mismatch" >&2; exit 1; fi
+          rm -rf /tmp/src && mkdir -p /tmp/src && unzip -q /tmp/src.zip -d /tmp/src
+          cp -R /tmp/src/. .
+          rm -f .github/workflows/bootstrap.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then git commit -m "feat: Hassle Kam CN iOS v1.0.0 源码导入"; fi
+          git push origin HEAD:main || true
+          git tag -f v1.0.0
+          git push -f origin refs/tags/v1.0.0 || true
+          ls -la
+
+      - name: Prepare assets (icon / images)
+        run: bash scripts/prepare_assets.sh
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Show toolchain versions
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Build Release for iphoneos (unsigned)
+        id: build
+        run: |
+          set -o pipefail
+          if xcodebuild -project HassleKamCN.xcodeproj -scheme HassleKamCN -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" build > xcodebuild.log 2>&1; then
+            echo "ok=1" >> "$GITHUB_OUTPUT"
+            echo "BUILD SUCCEEDED"
+            ls -la build/Build/Products/Release-iphoneos/ || true
+          else
+            echo "ok=0" >> "$GITHUB_OUTPUT"
+            echo "BUILD FAILED"
+            grep -n -E "error:|fatal error:|The following build commands failed" xcodebuild.log | head -n 80 || true
+            tail -n 50 xcodebuild.log || true
+          fi
+
+      - name: Package unsigned IPA
+        if: steps.build.outputs.ok == '1'
+        run: bash scripts/package_ipa.sh
+
+      - name: Publish GitHub Release
+        if: steps.build.outputs.ok == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          NOTES="Hassle Kam CN iOS v1.0.0（未签名 IPA）\n\n- 与安卓汉化版一致的 XPAN 宽幅 / X2D II 机身两套界面\n- 8 种拍摄模式：普通、LUNA 高质量、LUNA 高质量 RAW、LUNA UP、LUNA 夜景 ART、LUNA 动态照片、双重曝光、快速拍摄\n- 19 款胶片滤镜、10 种相框水印、EV/变焦/对焦/网格/水平仪/定时器\n- 未签名包，请使用 ESign / 爱思助手 / AltStore 等工具以自己的 Apple ID 重签后安装（iOS 16+）"
+          gh release create v1.0.0 dist/Hassle-Kam-CN-iOS-unsigned.ipa --title "Hassle Kam CN iOS v1.0.0（未签名 IPA）" --notes "$NOTES" || gh release upload v1.0.0 dist/Hassle-Kam-CN-iOS-unsigned.ipa --clobber
+
+      - name: Publish CI status file
+        if: always()
+        run: |
+          set +e
+          {
+            echo "# CI Status"
+            echo ""
+            echo "- job status: ${{ job.status }}"
+            echo "- build_ok: ${{ steps.build.outputs.ok }}"
+            echo "- commit: ${{ github.sha }}"
+            echo ""
+            echo "## Error lines"
+            echo '```'
+            grep -n -E "error:|fatal error:|The following build commands failed|BUILD FAILED" xcodebuild.log 2>/dev/null | head -n 120
+            echo '```'
+            echo "## xcodebuild.log tail"
+            echo '```'
+            tail -n 150 xcodebuild.log 2>/dev/null
+            echo '```'
+          } > ci-status.md
+          git add ci-status.md
+          git commit -m "chore: update CI status" || true
+          git push origin HEAD:main || true
