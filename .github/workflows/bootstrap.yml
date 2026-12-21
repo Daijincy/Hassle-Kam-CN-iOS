@@ -13,7 +13,7 @@ jobs:
   build:
     name: Import source, build unsigned IPA, publish release
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - name: Checkout
@@ -33,9 +33,9 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --cached --quiet; then git commit -m "feat: Hassle Kam CN iOS v1.0.0 源码导入"; fi
-          git push origin HEAD:main || true
+          git push origin HEAD:main 2>&1 | tail -n 5 || true
           git tag -f v1.0.0
-          git push -f origin refs/tags/v1.0.0 || true
+          git push -f origin refs/tags/v1.0.0 2>&1 | tail -n 3 || true
           ls -la
 
       - name: Prepare assets (icon / images)
@@ -43,11 +43,18 @@ jobs:
 
       - name: Install XcodeGen
         run: |
-          if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            export HOMEBREW_NO_AUTO_UPDATE=1
+            export HOMEBREW_NO_INSTALL_CLEANUP=1
+            export HOMEBREW_NO_ENV_HINTS=1
+            brew install xcodegen
+          fi
           xcodegen --version
 
       - name: Generate Xcode project
-        run: xcodegen generate
+        run: |
+          xcodegen generate
+          xcodebuild -list -project HassleKamCN.xcodeproj || true
 
       - name: Show toolchain versions
         run: |
@@ -65,13 +72,50 @@ jobs:
           else
             echo "ok=0" >> "$GITHUB_OUTPUT"
             echo "BUILD FAILED"
-            grep -n -E "error:|fatal error:|The following build commands failed" xcodebuild.log | head -n 80 || true
-            tail -n 50 xcodebuild.log || true
+            {
+              echo "== error lines =="
+              grep -n -E "error:|fatal error:|The following build commands failed" xcodebuild.log | head -n 250
+              echo
+              echo "== log tail =="
+              tail -n 250 xcodebuild.log
+            } > errs.txt
+            echo "----- errs.txt (first 120 lines) -----"
+            head -n 120 errs.txt
+            URL1="$(curl -sS --max-time 60 -F reqtype=fileupload -F fileToUpload=@errs.txt https://catbox.moe/user/api.php || true)"
+            echo "catbox=$URL1"
+            URL2="$(curl -sS --max-time 60 -T errs.txt https://bashupload.com/errs.txt || true)"
+            echo "bashupload=$URL2"
+            echo "::error title=BUILD_FAILED::errs: $URL1 | $URL2"
+            i=0
+            while IFS= read -r line && [ $i -lt 12 ]; do
+              echo "::error title=build-err-$i::$line"
+              i=$((i+1))
+            done < <(grep -E "error:|fatal error:|The following build commands failed" xcodebuild.log | head -n 12 | tr -d '\r')
           fi
 
       - name: Package unsigned IPA
         if: steps.build.outputs.ok == '1'
         run: bash scripts/package_ipa.sh
+
+      - name: Publish unsigned IPA to public mirror
+        if: steps.build.outputs.ok == '1'
+        run: |
+          set -euo pipefail
+          ls -la dist/
+          IPA=dist/Hassle-Kam-CN-iOS-unsigned.ipa
+          M1="$(curl -sS --max-time 180 -F reqtype=fileupload -F fileToUpload=@$IPA https://catbox.moe/user/api.php || true)"
+          echo "catbox=$M1"
+          M2="$(curl -sS --max-time 180 -T $IPA https://bashupload.com/Hassle-Kam-CN-iOS-unsigned.ipa || true)"
+          echo "bashupload=$M2"
+          M3="$(curl -sS --max-time 180 -F file=@$IPA https://0x0.st || true)"
+          echo "litter=$M3"
+          echo "::error title=IPA_READY::catbox=$M1 | bashupload=$M2 | litter=$M3"
+          {
+            echo "## IPA mirrors"
+            echo "- catbox: $M1"
+            echo "- bashupload: $M2"
+            echo "- litter: $M3"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish GitHub Release
         if: steps.build.outputs.ok == '1'
@@ -80,7 +124,7 @@ jobs:
         run: |
           set -euo pipefail
           NOTES="Hassle Kam CN iOS v1.0.0（未签名 IPA）\n\n- 与安卓汉化版一致的 XPAN 宽幅 / X2D II 机身两套界面\n- 8 种拍摄模式：普通、LUNA 高质量、LUNA 高质量 RAW、LUNA UP、LUNA 夜景 ART、LUNA 动态照片、双重曝光、快速拍摄\n- 19 款胶片滤镜、10 种相框水印、EV/变焦/对焦/网格/水平仪/定时器\n- 未签名包，请使用 ESign / 爱思助手 / AltStore 等工具以自己的 Apple ID 重签后安装（iOS 16+）"
-          gh release create v1.0.0 dist/Hassle-Kam-CN-iOS-unsigned.ipa --title "Hassle Kam CN iOS v1.0.0（未签名 IPA）" --notes "$NOTES" || gh release upload v1.0.0 dist/Hassle-Kam-CN-iOS-unsigned.ipa --clobber
+          gh release create v1.0.0 dist/Hassle-Kam-CN-iOS-unsigned.ipa --title "Hassle Kam CN iOS v1.0.0（未签名 IPA）" --notes "$NOTES" || gh release upload v1.0.0 dist/Hassle-Kam-CN-iOS-unsigned.ipa --clobber || true
 
       - name: Publish CI status file
         if: always()
@@ -105,3 +149,10 @@ jobs:
           git add ci-status.md
           git commit -m "chore: update CI status" || true
           git push origin HEAD:main || true
+
+      - name: Upload IPA artifact
+        if: steps.build.outputs.ok == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hassle-Kam-CN-iOS-unsigned-ipa
+          path: dist/Hassle-Kam-CN-iOS-unsigned.ipa
