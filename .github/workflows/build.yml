@@ -1,0 +1,93 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build unsigned IPA (macOS runner)
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare assets (icon / images)
+        run: bash scripts/prepare_assets.sh
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            # 优先用官方预编译包（几秒装好）；失败再回退 Homebrew
+            curl -fL --retry 4 --retry-delay 2 --max-time 180 -o /tmp/xg.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.43.0/xcodegen.zip || true
+            if [ -s /tmp/xg.zip ]; then
+              rm -rf /tmp/xg && mkdir -p /tmp/xg && unzip -q -o /tmp/xg.zip -d /tmp/xg
+              mkdir -p "$HOME/.local"
+              PREFIX="$HOME/.local" bash /tmp/xg/xcodegen/install.sh || true
+              export PATH="$HOME/.local/bin:$PATH"
+              echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+            fi
+          fi
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: |
+          xcodegen generate
+          xcodebuild -list -project HassleKamCN.xcodeproj
+
+      - name: Show Xcode & Swift versions
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Build Release for iphoneos (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project HassleKamCN.xcodeproj \
+            -scheme HassleKamCN \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            build > xcodebuild.log 2>&1 || {
+              echo "===== BUILD FAILED ====="
+              grep -n -E "error:|fatal error:|The following build commands failed" xcodebuild.log | head -n 80 || true
+              echo "===== LOG TAIL ====="
+              tail -n 120 xcodebuild.log
+              exit 1
+            }
+          echo "build succeeded"
+          ls -la build/Build/Products/Release-iphoneos/
+
+      - name: Package unsigned IPA
+        run: bash scripts/package_ipa.sh
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hassle-Kam-CN-iOS-unsigned
+          path: dist/*.ipa
+          if-no-files-found: error
+
+      - name: Create GitHub Release (tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Hassle Kam CN iOS ${{ github.ref_name }}
+          files: dist/*.ipa
+          generate_release_notes: true
