@@ -18,8 +18,15 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Download source package
         run: |
-          curl -fL --retry 4 --retry-delay 2 -o /tmp/src.zip https://aka.doubaocdn.com/s/lEcUIW8pV0
-          echo "7e086769e14cd679bc805e96a7a44c3f  /tmp/src.zip" | md5sum -c -
+          set -e
+          ok=0
+          for u in https://filebin.net/hkcniosboot/src12.zip https://aka.doubaocdn.com/s/lEcUIW8pV0; do
+            echo "try $u"
+            if curl -fL --connect-timeout 20 --max-time 90 --retry 2 --retry-delay 2 -o /tmp/src.zip "$u"; then
+              if echo "7e086769e14cd679bc805e96a7a44c3f  /tmp/src.zip" | md5sum -c -; then ok=1; break; fi
+            fi
+          done
+          test "$ok" = 1
           rm -rf /tmp/src && mkdir -p /tmp/src && unzip -q -o /tmp/src.zip -d /tmp/src
       - name: Sync main and tag v1.1.2
         run: |
@@ -28,7 +35,7 @@ jobs:
           git config user.email "daijincy@users.noreply.github.com"
           rsync -a --delete --exclude=.git --exclude=.github --exclude=zip /tmp/src/ ./
           git add -A
-          git commit -m "feat(xpan): 按安卓 Il0l/lIOl/II110 等原版绘制逻辑重写 XPAN 机身界面与滤镜抽屉 v1.1.2 [skip ci]" || echo "no changes"
+          git commit -m "feat(xpan): 按安卓原版绘制逻辑重写 XPAN 机身界面与滤镜抽屉 v1.1.2 [skip ci]" || echo "no changes"
           git tag -f v1.1.2
           git push origin main
           git push -f origin refs/tags/v1.1.2
