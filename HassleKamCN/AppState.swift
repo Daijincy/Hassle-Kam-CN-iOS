@@ -33,6 +33,8 @@ final class AppState: ObservableObject {
     @Published var pendingFirstExposure: UIImage?
     @Published var ev: Double = 0.0
     @Published var zoomFactor: Double = 1.0
+    @Published var sideNewBadgeVisible = true
+    @Published var introVideo: IntroClip?
     @Published var showWelcome = false
     @Published var viewerImage: UIImage?
     @Published var shutterFlash = false
@@ -50,6 +52,12 @@ final class AppState: ObservableObject {
     init() {
         showWelcome = !settings.welcomeSeen
         refreshGallery()
+        // 原版开机 / 演示动画（安卓 APK raw 内原样 mp4）；模拟器跳过以免影响自动截图
+        #if !targetEnvironment(simulator)
+        if !UserDefaults.standard.bool(forKey: "bootIntroShown") {
+            introVideo = .starburst
+        }
+        #endif
         engine.grade = settings.grade
 
         #if targetEnvironment(simulator)
@@ -249,6 +257,22 @@ final class AppState: ObservableObject {
         engine.setZoom(CGFloat(next))
     }
 
+    /// X2D 机身焦段圆钮：26mm→1×、52mm→2×、77mm→3×
+    func setZoomPreset(_ factor: Double) {
+        let next = max(1.0, min(3.0, factor))
+        zoomFactor = next
+        engine.setZoom(CGFloat(next))
+    }
+
+    func dismissIntroVideo(_ clip: IntroClip) {
+        if clip == .starburst {
+            UserDefaults.standard.set(true, forKey: "bootIntroShown")
+        }
+        withAnimation(.easeOut(duration: 0.2)) {
+            introVideo = nil
+        }
+    }
+
     func setEV(_ value: Double) {
         let clamped = max(-2.0, min(2.0, (value * 10.0).rounded() / 10.0))
         ev = clamped
@@ -348,8 +372,11 @@ final class AppState: ObservableObject {
         let generator = UIImpactFeedbackGenerator(style: .medium)
         generator.impactOccurred()
         if settings.shutterSound {
-            // 经典机械快门 1108；关闭“经典机械快门音”后使用更轻的快门声 1104
-            AudioServicesPlaySystemSound(settings.classicShutter ? 1108 : 1104)
+            // 优先播放安卓原版 WAV（raw/shutter_classic.wav、shutter_mech_hq.wav）；缺失时退回系统快门音
+            let wav = settings.classicShutter ? "shutter_classic" : "shutter_mech_hq"
+            if !AudioFX.play(wav) {
+                AudioServicesPlaySystemSound(settings.classicShutter ? 1108 : 1104)
+            }
         }
         withAnimation(.easeOut(duration: 0.06)) {
             shutterFlash = true

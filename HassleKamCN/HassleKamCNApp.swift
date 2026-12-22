@@ -66,6 +66,13 @@ struct RootView: View {
                         .frame(width: geo.size.width, height: geo.size.height)
                         .transition(.opacity)
                 }
+
+                if let clip = app.introVideo {
+                    IntroVideoOverlay(clip: clip)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .transition(.opacity)
+                        .zIndex(60)
+                }
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
