@@ -390,8 +390,8 @@ private struct X2DScreenOverlay: View {
             Text(isoText)
                 .font(.custom("XPANMech-Medium", size: 15))
                 .foregroundColor(.white.opacity(0.95))
-                .frame(width: 110, alignment: .trailing)
-                .position(x: vw - 34, y: 54)
+                .frame(width: 96, alignment: .trailing)
+                .position(x: vw - 52, y: 54)
 
             // 右上：AF C 徽标
             HStack(spacing: 4) {
@@ -404,7 +404,7 @@ private struct X2DScreenOverlay: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.white.opacity(0.95))
             }
-            .position(x: vw - 38, y: 82)
+            .position(x: vw - 44, y: 82)
 
             // 右侧竖向曝光尺（拖动调 EV）
             X2DVerticalEVRuler(height: 190)
@@ -415,12 +415,13 @@ private struct X2DScreenOverlay: View {
             Text("P")
                 .font(.custom("XPANMech-Medium", size: 22))
                 .foregroundColor(.white.opacity(0.96))
-                .position(x: 26, y: 396)
+                .position(x: 22, y: 396)
 
-            Text(String(format: "%.1f", app.ev))
+            Text(abs(app.ev) < 0.05 ? "0.0" : String(format: "%.1f", app.ev))
                 .font(.custom("XPANMech-Medium", size: 13))
                 .foregroundColor(.white.opacity(0.92))
-                .position(x: 74, y: 398)
+                .frame(width: 46, alignment: .leading)
+                .position(x: 68, y: 398)
 
             // 底部：横向滑轨（拖动调 EV）
             X2DHorizontalEVSlider(width: 210)
@@ -449,14 +450,14 @@ private struct X2DScreenOverlay: View {
             .frame(height: 26)
             .background(Capsule(style: .continuous).fill(Color.black.opacity(0.52)))
             .overlay(Capsule(style: .continuous).stroke(HKColor.orange.opacity(0.85), lineWidth: 1))
-            .position(x: vw - 66, y: 362)
+            .position(x: vw - 64, y: 362)
 
             // 右下：[1731]
             Text("[1731]")
                 .font(.custom("XPANMech-Medium", size: 12))
                 .foregroundColor(.white.opacity(0.88))
                 .frame(width: 90, alignment: .trailing)
-                .position(x: vw - 38, y: 398)
+                .position(x: vw - 54, y: 398)
         }
         .frame(width: vw, height: vh, alignment: .topLeading)
     }
