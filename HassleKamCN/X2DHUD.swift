@@ -46,13 +46,14 @@ struct X2DHUD: View {
     // MARK: 银灰金属底板
 
     private var metalBackdrop: some View {
+        // 安卓 onDraw 深灰底（暗色 #1F1F21 / 实拍中灰阶 #858487→#69686B），不再是亮银灰
         ZStack {
             LinearGradient(
-                colors: [Color(hex: 0xC9CBCD), Color(hex: 0xB4B7BA), Color(hex: 0x8F9296)],
+                colors: [Color(hex: 0x878689), Color(hex: 0x77767A), Color(hex: 0x646366)],
                 startPoint: .topLeading, endPoint: .bottomTrailing
             )
             RadialGradient(
-                colors: [Color.white.opacity(0.18), Color.clear],
+                colors: [Color.white.opacity(0.06), Color.clear],
                 center: UnitPoint(x: 0.28, y: 0.12),
                 startRadius: 20,
                 endRadius: size.width * 0.6
@@ -280,30 +281,22 @@ struct X2DHUD: View {
     private var grip: some View {
         // 握柄矩形：画布坐标 x 750...1180, y 16...522（430×506）
         ZStack(alignment: .topLeading) {
-            // 皮革底
+            // 皮革底：严格按安卓 BitmapShader(MIRROR) 平铺原版 x2d_leather 贴图
+            // （原图 500×260 px，Shader 缩放 0.9；本设计画布为实拍 1/2 比例 → 平铺块 225×117）
             ZStack {
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(LinearGradient(colors: [Color(hex: 0x303235), Color(hex: 0x16171A)],
-                                         startPoint: .top, endPoint: .bottom))
-                if let leather = UIImage(named: "x2d_leather") {
-                    Image(uiImage: leather)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: 430, height: 506)
-                        .clipped()
-                        .saturation(0.55)
-                        .contrast(1.06)
-                        .opacity(0.96)
-                }
-                // 皮革上缘光泽与底部压暗（对齐原版实拍）
-                RadialGradient(colors: [Color.white.opacity(0.16), Color.clear],
+                    .fill(Color(hex: 0x1F1F21))
+                MirroredLeatherView(imageName: "x2d_leather", tileSize: CGSize(width: 225, height: 117))
+                    .frame(width: 430, height: 506)
+                // 轻微上缘受光 / 底部压暗，保留原版贴图亮度（均值约 52）
+                RadialGradient(colors: [Color.white.opacity(0.07), Color.clear],
                                center: UnitPoint(x: 0.56, y: 0.30),
                                startRadius: 10, endRadius: 230)
                     .blendMode(.screen)
-                LinearGradient(colors: [Color.black.opacity(0.06), Color.clear, Color.black.opacity(0.38)],
+                LinearGradient(colors: [Color.white.opacity(0.03), Color.clear, Color.black.opacity(0.16)],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
                 if app.settings.bodyGreen {
-                    Color(hex: 0x4B5A41).opacity(0.22)
+                    Color(hex: 0x4B5A41).opacity(0.20)
                 }
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
                     .stroke(gripStroke, lineWidth: 1.2)
@@ -661,24 +654,27 @@ private struct X2DGripControls: View {
             .buttonStyle(.plain)
             .position(x: 243, y: 304)
 
-            // X2D II 压印（原版 x2d_engrave 素材，叠加模拟压纹阴影）
+            // X2D II 压印（原版 x2d_engrave 素材）：严格按安卓双 Paint 叠加
+            // 下层白色 0.235 偏移 +1.1 作凹刻高光，上层黑色 0.77（PorterDuff SRC_IN）
             Group {
                 if let engrave = UIImage(named: "x2d_engrave") {
                     ZStack {
                         Image(uiImage: engrave)
                             .resizable()
+                            .renderingMode(.template)
+                            .foregroundColor(Color.white.opacity(0.24))
                             .aspectRatio(contentMode: .fit)
-                            .opacity(0.14)
-                            .offset(y: 1.2)
+                            .offset(x: 1.1, y: 1.1)
                         Image(uiImage: engrave)
                             .resizable()
+                            .renderingMode(.template)
+                            .foregroundColor(Color.black.opacity(0.78))
                             .aspectRatio(contentMode: .fit)
-                            .opacity(0.82)
                     }
-                    .frame(width: 104, height: 86)
+                    .frame(width: 109, height: 91)
                 }
             }
-            .position(x: 180, y: 430)
+            .position(x: 164, y: 418)
 
             // 原版金色 H 快门（x2d_shutter 素材）
             Button {
@@ -895,5 +891,52 @@ private struct DownTriangle: Shape {
         p.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
         p.closeSubpath()
         return p
+    }
+}
+
+// MARK: - 原版皮革贴图平铺（复刻安卓 BitmapShader TileMode.MIRROR）
+
+struct MirroredLeatherView: UIViewRepresentable {
+    let imageName: String
+    let tileSize: CGSize
+
+    func makeUIView(context: Context) -> LeatherTiledUIView {
+        let v = LeatherTiledUIView()
+        v.backgroundColor = .clear
+        v.isOpaque = false
+        v.contentMode = .redraw
+        v.image = UIImage(named: imageName)
+        v.tileSize = tileSize
+        return v
+    }
+
+    func updateUIView(_ uiView: LeatherTiledUIView, context: Context) {
+        uiView.image = UIImage(named: imageName)
+        uiView.tileSize = tileSize
+        uiView.setNeedsDisplay()
+    }
+}
+
+final class LeatherTiledUIView: UIView {
+    var image: UIImage? { didSet { setNeedsDisplay() } }
+    var tileSize: CGSize = CGSize(width: 225, height: 117) { didSet { setNeedsDisplay() } }
+
+    override func draw(_ rect: CGRect) {
+        guard let cg = image?.cgImage, let ctx = UIGraphicsGetCurrentContext() else { return }
+        let tw = max(1, tileSize.width)
+        let th = max(1, tileSize.height)
+        let cols = Int(ceil(bounds.width / tw))
+        let rows = Int(ceil(bounds.height / th))
+        for r in 0..<rows {
+            for c in 0..<cols {
+                let x = CGFloat(c) * tw
+                let y = CGFloat(r) * th
+                ctx.saveGState()
+                ctx.translateBy(x: x + (c % 2 == 1 ? tw : 0), y: y + (r % 2 == 1 ? th : 0))
+                ctx.scaleBy(x: c % 2 == 1 ? -1 : 1, y: r % 2 == 1 ? -1 : 1)
+                ctx.draw(cg, in: CGRect(x: 0, y: 0, width: tw, height: th))
+                ctx.restoreGState()
+            }
+        }
     }
 }
