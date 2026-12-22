@@ -1,0 +1,37 @@
+name: Diag compile
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/diag.yml']
+permissions:
+  contents: write
+jobs:
+  diag:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/prepare_assets.sh
+      - name: XcodeGen
+        run: |
+          curl -fL --retry 3 --max-time 180 -o /tmp/xg.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.43.0/xcodegen.zip
+          rm -rf /tmp/xg && mkdir -p /tmp/xg && unzip -q -o /tmp/xg.zip -d /tmp/xg
+          mkdir -p "$HOME/.local"
+          PREFIX="$HOME/.local" bash /tmp/xg/xcodegen/install.sh
+          export PATH="$HOME/.local/bin:$PATH"
+          xcodegen generate
+      - name: Build
+        run: |
+          set +e
+          export PATH="$HOME/.local/bin:$PATH"
+          xcodebuild -project HassleKamCN.xcodeproj -scheme HassleKamCN -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > log.txt 2>&1
+          code=$?
+          git config user.name Daijincy
+          git config user.email daijincy@users.noreply.github.com
+          mkdir -p docs
+          grep -n -E "error:|fatal error:|note: Building targets|BUILD FAILED|BUILD SUCCEEDED" log.txt | head -n 200 > docs/build_error.log
+          git checkout -B diag
+          git add -f docs/build_error.log
+          git commit -m "diag: build log" || true
+          git push -f origin diag
+          exit $code
