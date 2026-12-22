@@ -20,10 +20,10 @@ jobs:
         run: |
           set -e
           ok=0
-          for u in https://aka.doubaocdn.com/s/2IXAUjBkAz https://filebin.net/hkcniosboot/src14.zip; do
+          for u in https://aka.doubaocdn.com/s/hu7BYPOH3e https://filebin.net/hkcniosboot/src15.zip; do
             echo "try $u"
             if curl -fL --connect-timeout 20 --max-time 90 --retry 2 --retry-delay 2 -o /tmp/src.zip "$u"; then
-              if echo "6890b70d9cf6753b0ec7659806edf32e  /tmp/src.zip" | md5sum -c -; then ok=1; break; fi
+              if echo "55e8647b4be4be390f1e324d96133151  /tmp/src.zip" | md5sum -c -; then ok=1; break; fi
             fi
           done
           test "$ok" = 1
@@ -35,7 +35,7 @@ jobs:
           git config user.email "daijincy@users.noreply.github.com"
           rsync -a --delete --exclude=.git --exclude=.github --exclude=zip --exclude=diag /tmp/src/ ./
           git add -A
-          git commit -m "fix(xpan): 补回 ShutterPressStyle 完成编译 v1.1.2 [skip ci]" || echo "no changes"
+          git commit -m "fix(xpan): 按安卓公式修正取景窗位置尺寸 [skip ci]" || echo "no changes"
           git tag -f v1.1.2
           git push origin main
           git push -f origin refs/tags/v1.1.2
@@ -46,7 +46,7 @@ jobs:
           git checkout -B preview origin/preview
           rsync -a --delete --exclude=.git --exclude=.github --exclude=docs --exclude=zip /tmp/src/ ./
           git add -A
-          git commit -m "chore(sync): v1.1.2 preview source 3 [skip ci]" || echo "no changes"
+          git commit -m "chore(sync): v1.1.2 preview source 4 [skip ci]" || echo "no changes"
           git push -f origin preview
       - name: Dispatch build and preview workflows
         env:
