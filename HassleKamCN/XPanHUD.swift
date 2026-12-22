@@ -27,9 +27,11 @@ struct XPanHUD: View {
     }
 
     private var vf: CGRect {
-        let w = refSize.width - safeX * 2
+        // 安卓 II01.onLayout 经典分支：f50 = 0.835 * 可用宽；f51 = 左安全边 + 0.008 * 可用宽；高 = 宽 / (65:24)
+        let avail = refSize.width - safeX * 2
+        let w = avail * 0.835
         let h = w * 24.0 / 65.0
-        return CGRect(x: safeX, y: (refSize.height - h) / 2.0, width: w, height: h)
+        return CGRect(x: safeX + avail * 0.008, y: (refSize.height - h) / 2.0, width: w, height: h)
     }
 
     /// 右侧主控制列 x（安卓 f87 = 0.943 * 可用宽度 + 左安全边距）
@@ -51,7 +53,7 @@ struct XPanHUD: View {
 
                 // 实时取景预览（65:24，裁切在金属边框内）
                 ViewfinderWindow(corner: 13, showGrid: app.settings.gridEnabled)
-                    .frame(width: vf.width - 2, height: vf.height - 2)
+                    .frame(width: vf.width - 4, height: vf.height - 4)
                     .position(x: vf.midX, y: vf.midY)
 
                 // 左侧三个金属镜头钮：设置 / 闪光 / 主题
