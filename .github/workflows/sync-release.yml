@@ -29,9 +29,9 @@ jobs:
           set -euxo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          rsync -a --delete --exclude=.git /tmp/src10/ ./
+          rsync -a --delete --exclude=.git --exclude=.github /tmp/src10/ ./
           git add -A
-          git commit -m "chore(release): sync v1.1.0 sources (X2D 1:1 HUD + 原版素材/动画/字体/音效)" || true
+          git commit -m "chore(release): sync v1.1.0 sources (X2D 1:1 HUD + 原版素材/动画/字体/音效)" || echo "nothing to commit"
           git push origin HEAD:main
       - name: Tag v1.1.0
         run: |
