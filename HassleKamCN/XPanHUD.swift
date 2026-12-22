@@ -47,7 +47,8 @@ struct ViewfinderWindow: View {
                     GridOverlay()
                 }
 
-                if app.engine.usingSample {
+                // 仅在相机不可用且没有示例画面时提示；模拟器里已有 sample_xpan 示例画面，不再叠这行字（否则会盖住顶部控件）
+                if app.engine.usingSample && app.engine.preview.image == nil {
                     Text(app.engine.authorized ? "正在启动相机…" : "示例画面 · 请在系统设置中允许访问相机")
                         .font(.system(size: 10, weight: .medium))
                         .foregroundColor(.white.opacity(0.86))

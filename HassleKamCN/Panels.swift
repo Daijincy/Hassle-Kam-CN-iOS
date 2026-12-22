@@ -404,7 +404,7 @@ struct SettingsPanel: View {
 
     /// 从 Bundle 读取版本号（Info.plist 的 CFBundleShortVersionString 来自 MARKETING_VERSION）
     private static var versionText: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.2"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.3"
     }
 
     private func bind<T>(_ keyPath: ReferenceWritableKeyPath<SettingsStore, T>) -> Binding<T> {
@@ -803,6 +803,48 @@ struct GuidePanel: View {
                         guideLine("双重曝光：拍第一张后画面半透明叠加，再拍第二张自动“滤色”合成")
                         guideLine("LUNA 动态照片：录制约 3 秒短片并保存到相册")
                         guideLine("多帧模式拍摄中再次点击快门可提前结束并合成已有帧")
+                    }
+
+                    Text("原版演示动画（APK 原样搬运）")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .kerning(1.2)
+                        .foregroundColor(HKColor.orange)
+                    VStack(spacing: 8) {
+                        ForEach([IntroClip.lunaFR, IntroClip.starburst]) { clip in
+                            Button {
+                                app.closePanel()
+                                app.introVideo = clip
+                            } label: {
+                                HStack(spacing: 10) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .fill(Color.white.opacity(0.06))
+                                        Image(systemName: "play.circle.fill")
+                                            .font(.system(size: 22))
+                                            .foregroundColor(HKColor.orange)
+                                    }
+                                    .frame(width: 48, height: 34)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(clip.title)
+                                            .font(.system(size: 12, weight: .bold))
+                                            .foregroundColor(HKColor.textPrimary)
+                                        Text(clip.subtitle)
+                                            .font(.system(size: 9.5))
+                                            .foregroundColor(HKColor.textSecondary)
+                                            .lineLimit(2)
+                                    }
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundColor(HKColor.textTertiary)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.045)))
+                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.8))
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
 
                     Text("关于本应用")

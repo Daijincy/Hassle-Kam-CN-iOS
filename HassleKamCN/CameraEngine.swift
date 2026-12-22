@@ -88,9 +88,20 @@ final class CameraEngine: NSObject, ObservableObject {
     var hasFlash: Bool { device?.hasFlash ?? false }
     var maxZoomFactor: CGFloat { min(8.0, device?.maxAvailableVideoZoomFactor ?? 2.0) }
 
+    // HUD 用的当前曝光参数（真机读 AVCaptureDevice，模拟器/示例画面给固定示例值）
+    var currentISO: Float { device?.iso ?? 100 }
+    var currentAperture: Float { device?.lensAperture ?? 1.8 }
+    var currentShutterText: String {
+        guard let d = device else { return "1/125" }
+        let sec = CMTimeGetSeconds(d.exposureDuration)
+        guard sec > 0, sec.isFinite else { return "1/125" }
+        if sec < 0.5 { return "1/\(Int((1.0 / sec).rounded()))" }
+        return String(format: "%.1fs", sec)
+    }
+
     override init() {
         super.init()
-        preview.image = UIImage(named: "sample_xpan")
+        preview.image = UIImage(named: "sample_xpan.jpg")
     }
 
     // MARK: 生命周期

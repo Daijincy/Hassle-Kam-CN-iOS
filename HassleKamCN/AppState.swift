@@ -33,6 +33,8 @@ final class AppState: ObservableObject {
     @Published var pendingFirstExposure: UIImage?
     @Published var ev: Double = 0.0
     @Published var zoomFactor: Double = 1.0
+    @Published var sideNewBadgeVisible = true
+    @Published var introVideo: IntroClip?
     @Published var showWelcome = false
     @Published var viewerImage: UIImage?
     @Published var shutterFlash = false
@@ -50,7 +52,28 @@ final class AppState: ObservableObject {
     init() {
         showWelcome = !settings.welcomeSeen
         refreshGallery()
+        // 原版开机 / 演示动画（安卓 APK raw 内原样 mp4）；模拟器跳过以免影响自动截图
+        #if !targetEnvironment(simulator)
+        if !UserDefaults.standard.bool(forKey: "bootIntroShown") {
+            introVideo = .starburst
+        }
+        #endif
         engine.grade = settings.grade
+
+        #if targetEnvironment(simulator)
+        // 仅 iOS 模拟器（GitHub Actions 截图预览用）：通过环境变量强制打开某个面板 / 滤镜，
+        // 方便自动截取各界面；真机 Release 构建中此段不参与编译，不影响功能。
+        let previewEnv = ProcessInfo.processInfo.environment
+        if let raw = previewEnv["HK_PREVIEW_PANEL"], let p = ActivePanel(rawValue: raw) {
+            panel = p
+        }
+        if let raw = previewEnv["HK_PREVIEW_FILTER"], let f = FilmFilter(rawValue: raw) {
+            settings.filter = f
+        }
+        if let raw = previewEnv["HK_PREVIEW_MODE"], let m = Int(raw), let cm = CaptureMode(rawValue: m) {
+            settings.mode = cm
+        }
+        #endif
 
         settings.objectWillChange
             .receive(on: RunLoop.main)
@@ -234,6 +257,22 @@ final class AppState: ObservableObject {
         engine.setZoom(CGFloat(next))
     }
 
+    /// X2D 机身焦段圆钮：26mm→1×、52mm→2×、77mm→3×
+    func setZoomPreset(_ factor: Double) {
+        let next = max(1.0, min(3.0, factor))
+        zoomFactor = next
+        engine.setZoom(CGFloat(next))
+    }
+
+    func dismissIntroVideo(_ clip: IntroClip) {
+        if clip == .starburst {
+            UserDefaults.standard.set(true, forKey: "bootIntroShown")
+        }
+        withAnimation(.easeOut(duration: 0.2)) {
+            introVideo = nil
+        }
+    }
+
     func setEV(_ value: Double) {
         let clamped = max(-2.0, min(2.0, (value * 10.0).rounded() / 10.0))
         ev = clamped
@@ -333,8 +372,11 @@ final class AppState: ObservableObject {
         let generator = UIImpactFeedbackGenerator(style: .medium)
         generator.impactOccurred()
         if settings.shutterSound {
-            // 经典机械快门 1108；关闭“经典机械快门音”后使用更轻的快门声 1104
-            AudioServicesPlaySystemSound(settings.classicShutter ? 1108 : 1104)
+            // 优先播放安卓原版 WAV（raw/shutter_classic.wav、shutter_mech_hq.wav）；缺失时退回系统快门音
+            let wav = settings.classicShutter ? "shutter_classic" : "shutter_mech_hq"
+            if !AudioFX.play(wav) {
+                AudioServicesPlaySystemSound(settings.classicShutter ? 1108 : 1104)
+            }
         }
         withAnimation(.easeOut(duration: 0.06)) {
             shutterFlash = true
@@ -440,12 +482,20 @@ final class AppState: ObservableObject {
             guard let self = self else { return }
             let merged = ImagePipeline.mergeHDR(frames: frames) ?? frames[0]
             var result = merged
+            var upToast: String?
             if mode == .up {
                 DispatchQueue.main.async {
                     self.busyText = "超分辨率处理"
                     self.busyProgress = 0.82
                 }
-                result = ImagePipeline.upscale(merged, factor: 1.6)
+                let up = ImagePipeline.upsampleLunaUp(merged)
+                result = up.image
+                if up.factor > 1.001 {
+                    let mp = Double(up.targetPixels) / 1_000_000.0
+                    upToast = String(format: "LUNA UP · 插值放大 ×%.2f → 约 %.1f MP", up.factor, mp)
+                } else {
+                    upToast = "LUNA UP · 原图已达目标像素，未再放大"
+                }
             } else if mode == .hqRaw && self.collectedRaw == nil {
                 DispatchQueue.main.async {
                     self.showToast("HQ RAW 不可用（设备未提供 RAW 数据）— 已用多帧 JPEG 合成")
@@ -456,6 +506,7 @@ final class AppState: ObservableObject {
                 self.busyText = "正在保存"
                 self.busyProgress = 0.9
                 self.finishPhoto(result, raw: self.collectedRaw, mode: mode, exif: self.collectedExif)
+                if let t = upToast { self.showToast(t) }
             }
         }
     }

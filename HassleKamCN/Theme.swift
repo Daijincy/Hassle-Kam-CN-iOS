@@ -112,11 +112,21 @@ struct BrandPlate: View {
                                    startPoint: .top, endPoint: .bottom),
                     lineWidth: 1
                 )
-            Text("HASSELBLAD")
-                .font(.custom("TimesNewRomanPS-BoldItalicMT", size: height * 0.52))
-                .kerning(2.2)
-                .foregroundColor(Color(white: 0.93))
-                .shadow(color: .black.opacity(0.6), radius: 1, x: 0, y: 1)
+            if let mark = BrandAssets.wordmarkWhite {
+                // 原版 HASSELBLAD 字标（金属铭牌为暗底 → 白色原样）
+                Image(uiImage: mark)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(height: height * 0.40)
+                    .opacity(0.93)
+                    .shadow(color: .black.opacity(0.6), radius: 1, x: 0, y: 1)
+            } else {
+                Text("HASSELBLAD")
+                    .font(.custom("TimesNewRomanPS-BoldItalicMT", size: height * 0.52))
+                    .kerning(2.2)
+                    .foregroundColor(Color(white: 0.93))
+                    .shadow(color: .black.opacity(0.6), radius: 1, x: 0, y: 1)
+            }
         }
         .frame(width: width, height: height)
     }

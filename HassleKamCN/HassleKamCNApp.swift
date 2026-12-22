@@ -21,7 +21,8 @@ struct RootView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                HKColor.background
+                // 纯色底铺满整屏（包括刘海 / 灵动岛所在区域），HUD 主体则限制在安全区内排版
+                HKColor.background.ignoresSafeArea()
 
                 if app.settings.skin == .xpan {
                     XPanHUD(size: geo.size)
@@ -65,10 +66,18 @@ struct RootView: View {
                         .frame(width: geo.size.width, height: geo.size.height)
                         .transition(.opacity)
                 }
+
+                if let clip = app.introVideo {
+                    IntroVideoOverlay(clip: clip)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .transition(.opacity)
+                        .zIndex(60)
+                }
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
-        .ignoresSafeArea()
+        // 注意：不在 GeometryReader 上 ignoresSafeArea —— 这样 geo.size 就是安全区尺寸，
+        // 横屏时左右两侧的灵动岛 / 刘海不会盖住 EV 刻度、水平仪与机身按键。
         .persistentSystemOverlays(.hidden)
         .onAppear {
             UIDevice.current.beginGeneratingDeviceOrientationNotifications()

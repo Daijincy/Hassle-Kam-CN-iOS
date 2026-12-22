@@ -270,7 +270,35 @@ final class ImagePipeline {
         return render(img.cropped(to: ci.extent)) ?? normalized(image)
     }
 
-    /// LUNA UP：超分辨率放大（Lanczos）+ 轻度锐化
+    /// LUNA UP：复刻安卓原版「100MP 插值」的像素目标逻辑
+    /// - 竖幅 / 4:3（h × 5 > w × 3）：目标约 1 亿像素；宽幅：目标约 5800 万像素（原版文案「超高像素 · 55.8 MP」）
+    /// - 线性倍率 = min(1.5, √(目标 ÷ 原像素))，上限 1.5×（与原版 smali 中 0x5f5e100 / 0x3750280 及 1.5f 一致）
+    /// - 原版本质是插值放大（「100MP 插值」），并非 AI 超分；这里用 Lanczos 重采样 + UnsharpMask 细节增强
+    /// 返回放大后的图、实际线性倍率、目标像素数
+    static func upsampleLunaUp(_ image: UIImage) -> (image: UIImage, factor: CGFloat, targetPixels: Int) {
+        let base = normalized(image)
+        guard let cg = base.cgImage else { return (base, 1, 0) }
+        let w = CGFloat(cg.width), h = CGFloat(cg.height)
+        guard w > 0, h > 0 else { return (base, 1, 0) }
+        let target: Double = (h * 5 > w * 3) ? 100_000_000 : 58_000_000
+        let factor = CGFloat(min(1.5, sqrt(target / Double(w * h))))
+        guard factor > 1.001 else { return (base, 1, Int(w * h)) }
+        let ci = toCIImage(base)
+        let scaled = apply("CILanczosScaleTransform", ci, [
+            kCIInputScaleKey: factor,
+            kCIInputAspectRatioKey: 1.0
+        ])
+        let sharp = apply("CIUnsharpMask", scaled, [
+            kCIInputRadiusKey: 2.2,
+            kCIInputIntensityKey: 0.38
+        ])
+        let ext = scaled.extent
+        let out = render(sharp.cropped(to: ext).transformed(by: CGAffineTransform(translationX: -ext.origin.x, y: -ext.origin.y)))
+        guard let final = out else { return (base, 1, Int(w * h)) }
+        return (final, factor, Int(final.cgImage.map { CGFloat($0.width * $0.height) } ?? target))
+    }
+
+    /// LUNA UP：超分辨率放大（Lanczos）+ 轻度锐化（旧接口，保留兼容）
     static func upscale(_ image: UIImage, factor: CGFloat = 1.6) -> UIImage {
         let ci = toCIImage(image)
         let scaled = apply("CILanczosScaleTransform", ci, [
@@ -352,7 +380,65 @@ final class ImagePipeline {
         return UIFont(name: "TimesNewRomanPSMT", size: size) ?? UIFont.systemFont(ofSize: size)
     }
 
-    /// 生成带相框 / 水印的成片
+    // MARK: - 品牌字标素材（安卓原版 APK 素材：透明底 PNG + 矢量 PDF）
+
+    static let inkColor = UIColor(red: 0.10, green: 0.10, blue: 0.11, alpha: 1.0)
+    static let softInkColor = UIColor(red: 0.36, green: 0.36, blue: 0.38, alpha: 1.0)
+
+    /// 给单色透明底蒙版着色：保留字形 alpha，把颜色替换为指定颜色（纯颜色 × 字形蒙版）。
+    /// 亮底（相纸）传深墨色 = 反色；暗底 / 照片上传白色。
+    static func tintedMask(cg: CGImage, size: CGSize, color: UIColor) -> UIImage? {
+        guard size.width > 0, size.height > 0 else { return nil }
+        let fmt = UIGraphicsImageRendererFormat.default()
+        fmt.scale = 1.0
+        fmt.opaque = false
+        return UIGraphicsImageRenderer(size: size, format: fmt).image { ctx in
+            let rect = CGRect(origin: .zero, size: size)
+            ctx.cgContext.saveGState()
+            // 1) 用目标颜色铺满整张画布
+            ctx.cgContext.setFillColor(color.cgColor)
+            ctx.cgContext.fill(rect)
+            // 2) destinationIn：只保留字标有像素（alpha）的地方 → 结果 = 目标颜色 × 字形蒙版
+            ctx.cgContext.translateBy(x: 0, y: size.height)
+            ctx.cgContext.scaleBy(x: 1, y: -1)
+            ctx.cgContext.setBlendMode(.destinationIn)
+            ctx.cgContext.draw(cg, in: rect)
+            ctx.cgContext.restoreGState()
+        }
+    }
+
+    /// 给单色（白字透明底）位图 PNG 字标着色（用于白色原版字标）
+    static func tintedMark(_ name: String, color: UIColor) -> UIImage? {
+        guard let base = UIImage(named: name), let cg = base.cgImage else { return nil }
+        return tintedMask(cg: cg, size: base.size, color: color)
+    }
+
+    /// 从矢量 PDF 字标（透明底、纯黑填充）渲染指定像素高度的锐利蒙版，再按目标颜色着色。
+    /// 用于反色后的黑色 / 灰色字标：矢量路径按目标像素重新光栅化，不受位图分辨率限制。
+    /// - Parameter height: 蒙版像素高度（应不小于成片里字标的最大绘制高度）
+    static func vectorTintedMark(_ name: String, color: UIColor, height: CGFloat) -> UIImage? {
+        guard let vec = UIImage(named: name), vec.size.width > 0, vec.size.height > 0 else { return nil }
+        let aspect = vec.size.width / vec.size.height
+        let h = max(1.0, height.rounded())
+        let w = max(1.0, (h * aspect).rounded())
+        let size = CGSize(width: w, height: h)
+        let fmt = UIGraphicsImageRendererFormat.default()
+        fmt.scale = 1.0
+        fmt.opaque = false
+        // PDF 矢量子图按 size 重新绘制，边缘保持锐利；只取 alpha 作为字形蒙版
+        let mask = UIGraphicsImageRenderer(size: size, format: fmt).image { _ in
+            vec.draw(in: CGRect(origin: .zero, size: size))
+        }
+        guard let cg = mask.cgImage else { return nil }
+        return tintedMask(cg: cg, size: size, color: color)
+    }
+
+    /// 按等比矩形绘制字标图片（不拉伸）
+    static func drawMark(_ image: UIImage?, in rect: CGRect, alpha: CGFloat = 1.0) {
+        guard let image = image else { return }
+        image.draw(in: rect, blendMode: .normal, alpha: alpha)
+    }
+
     /// 生成带相框 / 水印的成片（纯值参数，可在后台线程安全调用）
     static func composeFrame(image: UIImage, style: FrameStyle, mode: CaptureMode, aspect: CGFloat, ev: Double,
                              grade gradeIn: GradeSettings, skin: CameraSkin, wide169: Bool,
@@ -366,8 +452,15 @@ final class ImagePipeline {
         let info = infoLine(skin: skin, mode: mode, grade: grade, wide169: wide169, exif: exif)
         let model = name.isEmpty ? "Hassle Kam CN" : name
         let paper = UIColor(red: 0.957, green: 0.945, blue: 0.925, alpha: 1.0)
-        let ink = UIColor(red: 0.10, green: 0.10, blue: 0.11, alpha: 1.0)
-        let softInk = UIColor(red: 0.36, green: 0.36, blue: 0.38, alpha: 1.0)
+        let ink = inkColor
+        let softInk = softInkColor
+
+        // 原版素材宽高比：HASSELBLAD 字标 1600×130；字标 + CREATE TO INSPIRE 1600×275；
+        // XPAN 线稿标 738×260；luna. 手写标 2338×868
+        let markAspect: CGFloat = 1600.0 / 130.0
+        let tagAspect: CGFloat = 1600.0 / 275.0
+        let xpanAspect: CGFloat = 738.0 / 260.0
+        let lunaAspect: CGFloat = 2338.0 / 868.0
 
         switch style {
 
@@ -377,10 +470,27 @@ final class ImagePipeline {
             format.opaque = true
             return UIGraphicsImageRenderer(size: CGSize(width: W, height: H), format: format).image { _ in
                 photo.draw(in: CGRect(x: 0, y: 0, width: W, height: H))
-                let text = watermarkEnabled ? "\(model)   |   HASSELBLAD" : "HASSELBLAD"
-                let sh = max(14.0, W * 0.026)
-                drawText(text, font: serifRegular(sh), color: UIColor.white.withAlphaComponent(0.92), tracking: 1.2, alignment: .right,
-                         rect: CGRect(x: W * 0.05, y: H - sh * 2.4, width: W * 0.9, height: sh * 1.6))
+                let sh = max(14.0, W * 0.030)
+                let markW = sh * markAspect
+                let right = W * 0.95
+                let markRect = CGRect(x: right - markW, y: H - sh * 1.95, width: markW, height: sh)
+                if let mark = BrandAssets.wordmarkWhite {
+                    // 照片上 → 保持白色原版字标
+                    drawMark(mark, in: markRect, alpha: 0.92)
+                    if watermarkEnabled {
+                        let fs = sh * 0.74
+                        let th = fs * 1.5
+                        let x0 = W * 0.05
+                        let gap = sh * 0.55
+                        drawText("\(model)   |", font: serifRegular(fs), color: UIColor.white.withAlphaComponent(0.92), tracking: 1.0, alignment: .right,
+                                 rect: CGRect(x: x0, y: markRect.midY - th / 2.0, width: max(10, markRect.minX - gap - x0), height: th))
+                    }
+                } else {
+                    let text = watermarkEnabled ? "\(model)   |   HASSELBLAD" : "HASSELBLAD"
+                    let sh2 = max(14.0, W * 0.026)
+                    drawText(text, font: serifRegular(sh2), color: UIColor.white.withAlphaComponent(0.92), tracking: 1.2, alignment: .right,
+                             rect: CGRect(x: W * 0.05, y: H - sh2 * 2.4, width: W * 0.9, height: sh2 * 1.6))
+                }
             }
 
         case .logoOnly:
@@ -389,11 +499,18 @@ final class ImagePipeline {
             format.opaque = true
             return UIGraphicsImageRenderer(size: CGSize(width: W, height: H), format: format).image { _ in
                 photo.draw(in: CGRect(x: 0, y: 0, width: W, height: H))
-                let sh = max(13.0, W * 0.022)
-                drawText("H A S S E L B L A D", font: serifRegular(sh), color: UIColor.white.withAlphaComponent(0.9), tracking: 2.2,
-                         rect: CGRect(x: W * 0.1, y: H - sh * 2.6, width: W * 0.8, height: sh * 1.6))
-                drawText("CREATE TO INSPIRE", font: UIFont.systemFont(ofSize: sh * 0.52, weight: .medium), color: UIColor.white.withAlphaComponent(0.75), tracking: 3.0,
-                         rect: CGRect(x: W * 0.1, y: H - sh * 1.6, width: W * 0.8, height: sh))
+                if let tag = BrandAssets.wordmarkTagWhite {
+                    // 原版「HASSELBLAD + CREATE TO INSPIRE」组合字标，白色直出
+                    let th = max(28.0, W * 0.050)
+                    let tw = th * tagAspect
+                    drawMark(tag, in: CGRect(x: (W - tw) / 2.0, y: H - th * 1.35, width: tw, height: th), alpha: 0.9)
+                } else {
+                    let sh = max(13.0, W * 0.022)
+                    drawText("H A S S E L B L A D", font: serifRegular(sh), color: UIColor.white.withAlphaComponent(0.9), tracking: 2.2,
+                             rect: CGRect(x: W * 0.1, y: H - sh * 2.6, width: W * 0.8, height: sh * 1.6))
+                    drawText("CREATE TO INSPIRE", font: UIFont.systemFont(ofSize: sh * 0.52, weight: .medium), color: UIColor.white.withAlphaComponent(0.75), tracking: 3.0,
+                             rect: CGRect(x: W * 0.1, y: H - sh * 1.6, width: W * 0.8, height: sh))
+                }
             }
 
         case .classic, .lunaClassic, .noel:
@@ -408,11 +525,24 @@ final class ImagePipeline {
                 paper.setFill()
                 ctx.cgContext.fill(CGRect(origin: .zero, size: canvas))
                 photo.draw(in: CGRect(x: side, y: top, width: W, height: H))
-                let titleFont = serifBoldItalic(top * 0.46)
-                let brand = style == .lunaClassic ? "luna." : "H A S S E L B L A D"
-                drawText(brand, font: style == .lunaClassic ? UIFont.italicSystemFont(ofSize: top * 0.52) : titleFont,
-                         color: style == .lunaClassic ? ink : ink, tracking: style == .lunaClassic ? 0 : 2.0,
-                         rect: CGRect(x: side, y: top * 0.16, width: W, height: top * 0.68))
+                if style == .lunaClassic, let luna = BrandAssets.luna {
+                    // luna. 原版手写字标（深墨 + 红点），浅色相纸上原色直出
+                    let lh = top * 0.66
+                    let lw = lh * lunaAspect
+                    drawMark(luna, in: CGRect(x: (canvas.width - lw) / 2.0, y: top * 0.5 - lh / 2.0, width: lw, height: lh))
+                } else if style != .lunaClassic, let mark = BrandAssets.wordmarkInk {
+                    // 相纸为浅色底 → 字标反色成深墨
+                    let mh = top * 0.40
+                    let mw = mh * markAspect
+                    drawMark(mark, in: CGRect(x: (canvas.width - mw) / 2.0, y: top * 0.5 - mh / 2.0, width: mw, height: mh))
+                } else {
+                    // 素材缺失时回退到系统衬线字
+                    let titleFont = serifBoldItalic(top * 0.46)
+                    let brand = style == .lunaClassic ? "luna." : "H A S S E L B L A D"
+                    drawText(brand, font: style == .lunaClassic ? UIFont.italicSystemFont(ofSize: top * 0.52) : titleFont,
+                             color: ink, tracking: style == .lunaClassic ? 0 : 2.0,
+                             rect: CGRect(x: side, y: top * 0.16, width: W, height: top * 0.68))
+                }
                 if style == .noel {
                     // 雪点装饰
                     let dots: [(CGFloat, CGFloat, CGFloat, UIColor)] = [
@@ -449,11 +579,29 @@ final class ImagePipeline {
                 UIColor(red: 0.985, green: 0.98, blue: 0.972, alpha: 1.0).setFill()
                 ctx.cgContext.fill(CGRect(origin: .zero, size: canvas))
                 photo.draw(in: CGRect(x: side, y: top, width: W, height: H))
-                let logo = style == .lunaSpecBar ? "luna." : "X P A N"
-                drawText(logo, font: style == .lunaSpecBar ? UIFont.italicSystemFont(ofSize: top * 0.42) : serifBoldItalic(top * 0.40), color: ink, tracking: style == .lunaSpecBar ? 0 : 2.0,
-                         alignment: .left, rect: CGRect(x: side, y: top * 0.22, width: W * 0.5, height: top * 0.6))
-                drawText("H A S S E L B L A D", font: serifRegular(top * 0.26), color: softInk, tracking: 1.6, alignment: .center,
-                         rect: CGRect(x: side, y: top * 0.28, width: W, height: top * 0.5))
+                // 左上角品牌标：luna 用原版手写字标；XPAN 用原版线稿字标（浅底反色为深墨）
+                if style == .lunaSpecBar, let luna = BrandAssets.luna {
+                    let lh = top * 0.52
+                    let lw = lh * lunaAspect
+                    drawMark(luna, in: CGRect(x: side, y: top * 0.5 - lh / 2.0, width: lw, height: lh))
+                } else if style == .gallery, let xpan = BrandAssets.xpanInk {
+                    let lh = top * 0.52
+                    let lw = lh * xpanAspect
+                    drawMark(xpan, in: CGRect(x: side, y: top * 0.5 - lh / 2.0, width: lw, height: lh))
+                } else {
+                    let logo = style == .lunaSpecBar ? "luna." : "X P A N"
+                    drawText(logo, font: style == .lunaSpecBar ? UIFont.italicSystemFont(ofSize: top * 0.42) : serifBoldItalic(top * 0.40), color: ink, tracking: style == .lunaSpecBar ? 0 : 2.0,
+                             alignment: .left, rect: CGRect(x: side, y: top * 0.22, width: W * 0.5, height: top * 0.6))
+                }
+                // 居中 HASSELBLAD 字标：浅色相纸底 → 反色为软墨
+                if let mark = BrandAssets.wordmarkSoftInk {
+                    let mh = top * 0.26
+                    let mw = mh * markAspect
+                    drawMark(mark, in: CGRect(x: (canvas.width - mw) / 2.0, y: top * 0.5 - mh / 2.0, width: mw, height: mh))
+                } else {
+                    drawText("H A S S E L B L A D", font: serifRegular(top * 0.26), color: softInk, tracking: 1.6, alignment: .center,
+                             rect: CGRect(x: side, y: top * 0.28, width: W, height: top * 0.5))
+                }
                 if watermarkEnabled {
                     drawText(info, font: UIFont.systemFont(ofSize: bottom * 0.22, weight: .regular), color: softInk, tracking: 0.5,
                              rect: CGRect(x: side, y: top + H + bottom * 0.2, width: W, height: bottom * 0.3))
@@ -498,8 +646,15 @@ final class ImagePipeline {
                 UIColor(white: 0.05, alpha: 0.45).setFill()
                 ctx.cgContext.fill(CGRect(origin: .zero, size: canvas))
                 photo.draw(in: CGRect(x: side, y: top, width: W, height: H))
-                drawText("H A S S E L B L A D", font: serifBoldItalic(top * 0.36), color: UIColor.white.withAlphaComponent(0.94), tracking: 2.2,
-                         rect: CGRect(x: 0, y: top * 0.20, width: canvas.width, height: top * 0.6))
+                if let mark = BrandAssets.wordmarkWhite {
+                    // 暗色模糊底 → 保持白色原版字标
+                    let mh = top * 0.34
+                    let mw = mh * markAspect
+                    drawMark(mark, in: CGRect(x: (canvas.width - mw) / 2.0, y: top * 0.5 - mh / 2.0, width: mw, height: mh), alpha: 0.94)
+                } else {
+                    drawText("H A S S E L B L A D", font: serifBoldItalic(top * 0.36), color: UIColor.white.withAlphaComponent(0.94), tracking: 2.2,
+                             rect: CGRect(x: 0, y: top * 0.20, width: canvas.width, height: top * 0.6))
+                }
                 if watermarkEnabled {
                     drawText(model, font: UIFont.systemFont(ofSize: bottom * 0.24, weight: .semibold), color: UIColor.white.withAlphaComponent(0.95), tracking: 1.0,
                              rect: CGRect(x: 0, y: top + H + bottom * 0.14, width: canvas.width, height: bottom * 0.3))
@@ -512,4 +667,23 @@ final class ImagePipeline {
             return photo
         }
     }
+}
+
+// MARK: - 品牌字标（原版素材预着色缓存）
+
+/// 懒加载并缓存各配色的品牌字标：
+/// - `wordmarkWhite` / `wordmarkTagWhite`：白字原版位图（1600px 宽 ≥ 成片里的最大绘制尺寸），用于照片、暗底；
+/// - `wordmarkInk` / `wordmarkSoftInk`：矢量 PDF `hb_wordmark_vec.pdf` 渲染的黑色 / 灰色反色字标，用于浅色相纸；
+/// - `xpanInk`：矢量 PDF `xpan_logo_vec.pdf` 渲染的黑色 XPAN 线稿标；
+/// - `luna`：矢量 PDF `luna_wordmark_vec.pdf`（自带深墨 + 红点，透明底），缺失时回退位图 PNG。
+enum BrandAssets {
+    static let wordmarkWhite: UIImage? = ImagePipeline.tintedMark("hb_wordmark", color: .white)
+    static let wordmarkTagWhite: UIImage? = ImagePipeline.tintedMark("hb_wordmark_tag", color: .white)
+
+    // 黑色（反色）字标：全部来自矢量 PDF，按 192px / 384px 高的蒙版光栅化后着色（成片里最大绘制高度约 100px / 202px）
+    static let wordmarkInk: UIImage? = ImagePipeline.vectorTintedMark("hb_wordmark_vec.pdf", color: ImagePipeline.inkColor, height: 192)
+    static let wordmarkSoftInk: UIImage? = ImagePipeline.vectorTintedMark("hb_wordmark_vec.pdf", color: ImagePipeline.softInkColor, height: 192)
+    static let xpanInk: UIImage? = ImagePipeline.vectorTintedMark("xpan_logo_vec.pdf", color: ImagePipeline.inkColor, height: 384)
+
+    static let luna: UIImage? = UIImage(named: "luna_wordmark_vec.pdf") ?? UIImage(named: "luna_wordmark_dark")
 }
