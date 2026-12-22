@@ -39,7 +39,7 @@ struct X2DHUD: View {
             .scaleEffect(s, anchor: .topLeading)
             .offset(x: ox, y: oy)
         }
-        .frame(width: size.width, height: size.height)
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
         .clipped()
     }
 
@@ -291,18 +291,16 @@ struct X2DHUD: View {
                         .aspectRatio(contentMode: .fill)
                         .frame(width: 430, height: 506)
                         .clipped()
-                        .saturation(0.72)
-                        .contrast(1.12)
-                        .brightness(-0.16)
-                        .blendMode(.overlay)
-                        .opacity(0.95)
+                        .saturation(0.55)
+                        .contrast(1.06)
+                        .opacity(0.96)
                 }
                 // 皮革上缘光泽与底部压暗（对齐原版实拍）
-                RadialGradient(colors: [Color.white.opacity(0.20), Color.clear],
+                RadialGradient(colors: [Color.white.opacity(0.16), Color.clear],
                                center: UnitPoint(x: 0.56, y: 0.30),
                                startRadius: 10, endRadius: 230)
                     .blendMode(.screen)
-                LinearGradient(colors: [Color.black.opacity(0.10), Color.clear, Color.black.opacity(0.50)],
+                LinearGradient(colors: [Color.black.opacity(0.06), Color.clear, Color.black.opacity(0.38)],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
                 if app.settings.bodyGreen {
                     Color(hex: 0x4B5A41).opacity(0.22)
@@ -669,12 +667,12 @@ private struct X2DGripControls: View {
                         Image(uiImage: engrave)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
-                            .colorMultiply(Color.white.opacity(0.16))
+                            .opacity(0.14)
                             .offset(y: 1.2)
                         Image(uiImage: engrave)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
-                            .opacity(0.72)
+                            .opacity(0.82)
                     }
                     .frame(width: 104, height: 86)
                 }
