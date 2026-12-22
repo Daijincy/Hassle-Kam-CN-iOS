@@ -1,0 +1,34 @@
+name: Publish IPA to Release
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download IPA artifact from successful build run
+        uses: actions/download-artifact@v4
+        with:
+          name: Hassle-Kam-CN-iOS-unsigned
+          path: dist
+          run-id: 51110560893
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check artifact
+        run: ls -la dist
+      - name: Publish to v1.1.2
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.1.2
+          name: Hassle Kam CN iOS v1.1.2
+          files: dist/*.ipa
+          append_body: true
+          body: |
+            ## v1.1.2（2026-12-22）
+            - XPAN 65:24 经典界面按安卓 II01/Il0l 真实布局公式重写（取景窗 0.835 可用宽、居中、金属边框/铭牌/镜头旋钮/快门/焦段梯/EV 标尺/相册/HDR）
+            - 调色 Palette 抽屉按安卓 IOI0/IIOI1 风格重做
+            - 修复 ShutterPressStyle 编译缺失
