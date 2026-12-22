@@ -21,15 +21,15 @@ jobs:
       - name: Pull preview source and push preview branch
         run: |
           set -euo pipefail
-          curl -fL --retry 5 --retry-delay 2 -m 180 -o /tmp/src9.zip https://filebin.net/hkcniosboot/src9.zip
-          echo "d31d08a06a9b93c57a078d237927c296  /tmp/src9.zip" | md5sum -c -
-          rm -rf /tmp/src9 && mkdir -p /tmp/src9 && unzip -q -o /tmp/src9.zip -d /tmp/src9
+          curl -fL --retry 5 --retry-delay 2 -m 180 -o /tmp/src10.zip https://filebin.net/hkcniosboot/src10.zip
+          echo "baeb0cf9d15f7226920f9abd20029ba9  /tmp/src10.zip" | md5sum -c -
+          rm -rf /tmp/src10 && mkdir -p /tmp/src10 && unzip -q -o /tmp/src10.zip -d /tmp/src10
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B preview origin/preview
-          rsync -a --delete --exclude=.git --exclude=.github --exclude=docs /tmp/src9/ ./
+          rsync -a --delete --exclude=.git --exclude=.github --exclude=docs /tmp/src10/ ./
           git add -A
-          git commit -m "chore: sync preview source" || echo "nothing to commit"
+          git commit -m "chore: sync preview source (v1.1.0)" || echo "nothing to commit"
           git push origin preview
       - name: Trigger preview workflow
         env:
@@ -41,4 +41,4 @@ jobs:
           done
           echo "failed to dispatch preview.yml"; exit 1
 
-# retrigger 6 (src9: fix canvas alignment + leather)
+# retrigger 7 (src10: final v1.1.0 screenshots)
