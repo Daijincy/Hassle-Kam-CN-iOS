@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: preview-shots
+  cancel-in-progress: true
+
 jobs:
   preview:
     name: Capture iOS Simulator screenshots
@@ -100,6 +104,10 @@ jobs:
           if [ "$installed" != "1" ]; then echo "[sim] install failed"; exit 1; fi
 
           mkdir -p docs/previews
+          DIAG="docs/previews/diag.txt"
+          : > "$DIAG"
+          echo "== devices ==" >> "$DIAG"
+          xcrun simctl list devices available | sed -n 1,60p >> "$DIAG" || true
           shot() {
             name="$1"; panel="$2"; shift 2
             echo "[shot] $name"
@@ -110,9 +118,24 @@ jobs:
             else
               tmo 90 xcrun simctl launch "$UDID" "$BID" "$@" >/dev/null
             fi
-            sleep 7
-            tmo 60 xcrun simctl io "$UDID" screenshot "docs/previews/$name.png"
-            echo "[shot] $name done"
+            sleep 6
+            ok=0
+            for attempt in $(seq 1 22); do
+              tmo 45 xcrun simctl io "$UDID" screenshot "docs/previews/$name.png"
+              sz=$(stat -f%z "docs/previews/$name.png" || echo 0)
+              echo "[shot] $name attempt $attempt size $sz"
+              if [ "$sz" -gt 50000 ]; then ok=1; break; fi
+              sleep 4
+            done
+            echo "[shot] $name ok=$ok" >> "$DIAG"
+            echo "---- $name (ok=$ok) ----" >> "$DIAG"
+            xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -i "hasslekamcn" >> "$DIAG" || echo "(app process not listed)" >> "$DIAG"
+            # 横屏界面在竖屏模拟器里会侧着显示：竖图时逆时针旋正 90°
+            w=$(sips -g pixelWidth "docs/previews/$name.png" | awk '/pixelWidth/{print $2}')
+            h=$(sips -g pixelHeight "docs/previews/$name.png" | awk '/pixelHeight/{print $2}')
+            if [ -n "$w" ] && [ -n "$h" ] && [ "$h" -gt "$w" ]; then
+              sips -r 270 "docs/previews/$name.png" >/dev/null || true
+            fi
           }
           # 01 首次启动的欢迎页
           shot 01_welcome ""
@@ -130,6 +153,7 @@ jobs:
           shot 07_panel_guide guide -welcomeSeen YES -skin xpan
           # 08 相册
           shot 08_panel_gallery gallery -welcomeSeen YES -skin xpan
+          echo "== diag end ==" >> "$DIAG"
           ls -la docs/previews/
 
       - name: Upload screenshots artifact
