@@ -1,9 +1,10 @@
 name: Preview Screenshots
 
-# 仅在手动触发时运行：用 macOS 模拟器构建 Debug 版并自动截取各界面截图，
-# 不产出 IPA、不创建 Release、不影响 main 的正式构建。
+# 用 macOS 模拟器构建 Debug 版并自动截取各界面截图，不产出 IPA、不创建 Release。
 on:
   workflow_dispatch:
+  push:
+    branches: [ preview ]
 
 permissions:
   contents: write
@@ -12,7 +13,7 @@ jobs:
   preview:
     name: Capture iOS Simulator screenshots
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 40
 
     steps:
       - name: Checkout
@@ -71,41 +72,50 @@ jobs:
       - name: Boot simulator and capture screenshots
         run: |
           set -euo pipefail
+          tmo() { perl -e 'alarm shift; exec @ARGV' "$@"; }
           APP="build/Build/Products/Debug-iphonesimulator/HassleKamCN.app"
           BID=com.daijincy.hasslekamcn
-          UDID=$(xcrun simctl list devices available -j | python3 -c "
-          import json,sys
-          d=json.load(sys.stdin)['devices']
-          cands=[]
-          for rt,devs in d.items():
-              if 'iOS' not in rt: continue
-              for x in devs:
-                  if x.get('isAvailable') and x['name'].startswith('iPhone'):
-                      cands.append((rt, x['name'], x['udid']))
-          cands.sort(key=lambda t: (t[0], t[1]), reverse=True)
-          print(cands[0][2] if cands else '')
-          ")
+          UDID=""
+          for pat in "iPhone 16 (" "iPhone 16 Pro (" "iPhone 16e" "iPhone 15 (" "iPhone 15 Pro (" "iPhone SE (3rd generation)" "iPhone 14 (" "iPhone"; do
+            cand=$(xcrun simctl list devices available | grep -F "$pat" | head -1 | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' || true)
+            if [ -n "$cand" ]; then UDID="$cand"; echo "picked pattern: $pat -> $UDID"; break; fi
+          done
           echo "simulator udid: $UDID"
           if [ -z "$UDID" ]; then echo "no iPhone simulator available"; exit 1; fi
+
+          echo "[sim] boot"
           xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl install "$UDID" "$APP"
+          for i in $(seq 1 36); do
+            if xcrun simctl list devices | grep -F "$UDID" | grep -q "(Booted)"; then echo "[sim] Booted after $i checks"; break; fi
+            sleep 5
+          done
+          sleep 12
+
+          echo "[sim] install"
+          installed=0
+          for i in $(seq 1 20); do
+            if tmo 90 xcrun simctl install "$UDID" "$APP"; then installed=1; echo "[sim] installed"; break; fi
+            echo "[sim] install retry $i"; sleep 6
+          done
+          if [ "$installed" != "1" ]; then echo "[sim] install failed"; exit 1; fi
 
           mkdir -p docs/previews
           shot() {
             name="$1"; panel="$2"; shift 2
-            xcrun simctl terminate "$UDID" "$BID" >/dev/null 2>&1 || true
+            echo "[shot] $name"
+            tmo 30 xcrun simctl terminate "$UDID" "$BID" >/dev/null 2>&1 || true
             sleep 1
             if [ -n "$panel" ]; then
-              SIMCTL_CHILD_HK_PREVIEW_PANEL="$panel" xcrun simctl launch "$UDID" "$BID" "$@" >/dev/null
+              SIMCTL_CHILD_HK_PREVIEW_PANEL="$panel" tmo 90 xcrun simctl launch "$UDID" "$BID" "$@" >/dev/null
             else
-              xcrun simctl launch "$UDID" "$BID" "$@" >/dev/null
+              tmo 90 xcrun simctl launch "$UDID" "$BID" "$@" >/dev/null
             fi
             sleep 7
-            xcrun simctl io "$UDID" screenshot "docs/previews/$name.png"
+            tmo 60 xcrun simctl io "$UDID" screenshot "docs/previews/$name.png"
+            echo "[shot] $name done"
           }
           # 01 首次启动的欢迎页
-          shot 01_welcome "" 
+          shot 01_welcome ""
           # 02 XPAN 宽幅主界面
           shot 02_xpan_hud "" -welcomeSeen YES -skin xpan
           # 03 X2D II 机身界面
