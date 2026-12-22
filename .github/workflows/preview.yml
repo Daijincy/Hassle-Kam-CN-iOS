@@ -1,0 +1,139 @@
+name: Preview Screenshots
+
+# 仅在手动触发时运行：用 macOS 模拟器构建 Debug 版并自动截取各界面截图，
+# 不产出 IPA、不创建 Release、不影响 main 的正式构建。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  preview:
+    name: Capture iOS Simulator screenshots
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare assets (icon / images)
+        run: bash scripts/prepare_assets.sh
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            curl -fL --retry 4 --retry-delay 2 --max-time 180 -o /tmp/xg.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.43.0/xcodegen.zip || true
+            if [ -s /tmp/xg.zip ]; then
+              rm -rf /tmp/xg && mkdir -p /tmp/xg && unzip -q -o /tmp/xg.zip -d /tmp/xg
+              mkdir -p "$HOME/.local"
+              PREFIX="$HOME/.local" bash /tmp/xg/xcodegen/install.sh || true
+              export PATH="$HOME/.local/bin:$PATH"
+              echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+            fi
+          fi
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Show available simulators
+        run: xcrun simctl list devices available | head -n 80
+
+      - name: Build for iOS Simulator (Debug)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project HassleKamCN.xcodeproj \
+            -scheme HassleKamCN \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build > simbuild.log 2>&1 || {
+              echo "===== SIM BUILD FAILED ====="
+              grep -n -E "error:|fatal error:|The following build commands failed" simbuild.log | head -n 100 || true
+              echo "===== LOG TAIL ====="
+              tail -n 150 simbuild.log
+              exit 1
+            }
+          echo "simulator build succeeded"
+          ls -la build/Build/Products/Debug-iphonesimulator/
+
+      - name: Boot simulator and capture screenshots
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Debug-iphonesimulator/HassleKamCN.app"
+          BID=com.daijincy.hasslekamcn
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          cands=[]
+          for rt,devs in d.items():
+              if 'iOS' not in rt: continue
+              for x in devs:
+                  if x.get('isAvailable') and x['name'].startswith('iPhone'):
+                      cands.append((rt, x['name'], x['udid']))
+          cands.sort(key=lambda t: (t[0], t[1]), reverse=True)
+          print(cands[0][2] if cands else '')
+          ")
+          echo "simulator udid: $UDID"
+          if [ -z "$UDID" ]; then echo "no iPhone simulator available"; exit 1; fi
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+
+          mkdir -p docs/previews
+          shot() {
+            name="$1"; panel="$2"; shift 2
+            xcrun simctl terminate "$UDID" "$BID" >/dev/null 2>&1 || true
+            sleep 1
+            if [ -n "$panel" ]; then
+              SIMCTL_CHILD_HK_PREVIEW_PANEL="$panel" xcrun simctl launch "$UDID" "$BID" "$@" >/dev/null
+            else
+              xcrun simctl launch "$UDID" "$BID" "$@" >/dev/null
+            fi
+            sleep 7
+            xcrun simctl io "$UDID" screenshot "docs/previews/$name.png"
+          }
+          # 01 首次启动的欢迎页
+          shot 01_welcome "" 
+          # 02 XPAN 宽幅主界面
+          shot 02_xpan_hud "" -welcomeSeen YES -skin xpan
+          # 03 X2D II 机身界面
+          shot 03_x2d_hud "" -welcomeSeen YES -skin x2d
+          # 04 模式面板
+          shot 04_panel_mode mode -welcomeSeen YES -skin xpan
+          # 05 滤镜面板
+          shot 05_panel_palette palette -welcomeSeen YES -skin xpan
+          # 06 设置面板
+          shot 06_panel_settings settings -welcomeSeen YES -skin xpan
+          # 07 使用指南
+          shot 07_panel_guide guide -welcomeSeen YES -skin xpan
+          # 08 相册
+          shot 08_panel_gallery gallery -welcomeSeen YES -skin xpan
+          ls -la docs/previews/
+
+      - name: Upload screenshots artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-screenshots
+          path: docs/previews/*.png
+          if-no-files-found: error
+
+      - name: Publish screenshots to branch
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/previews
+          git commit -m "chore(preview): simulator screenshots [skip ci]" || echo "no changes to commit"
+          git push origin HEAD:refs/heads/preview

