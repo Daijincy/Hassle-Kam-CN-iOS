@@ -1,0 +1,3 @@
+22:note: Building targets in dependency order
+502:/Users/runner/work/Hassle-Kam-CN-iOS/Hassle-Kam-CN-iOS/HassleKamCN/X2DHUD.swift:709:26: error: cannot find 'ShutterPressStyle' in scope
+548:** BUILD FAILED **
