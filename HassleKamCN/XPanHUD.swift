@@ -236,7 +236,7 @@ struct XPanHUD: View {
     }
 
     private var shortFilterLabel: String {
-        let n = app.settings.filter.displayName
+        let n = app.settings.filter.name
         return n.count <= 4 ? n : String(n.prefix(4))
     }
 
@@ -448,7 +448,7 @@ private struct XPanLensButton: View {
                 ctx.fill(Path(ellipseIn: CGRect(x: w - R, y: h - R + 2, width: R * 2, height: R * 2)),
                          with: .color(Color.black.opacity(0.42)))
                 // 表圈渐变（复刻 56 刻度金属环）
-                let ringColors: [Color] = [0x151517, 0x4B4D52, 0x1F2023, 0x4B4D52, 0x151517].map { Color(hex: $0) }
+                let ringColors: [Color] = ([0x151517, 0x4B4D52, 0x1F2023, 0x4B4D52, 0x151517] as [UInt32]).map { Color(hex: $0) }
                 ctx.fill(Path(ellipseIn: CGRect(x: w - R, y: h - R, width: R * 2, height: R * 2)),
                          with: .conicGradient(Gradient(colors: ringColors), center: center))
                 // 56 条刻度
@@ -598,7 +598,7 @@ private struct XPanShutter: View {
                 // 投影
                 ctx.fill(Path(ellipseIn: rect.offsetBy(dx: 0, dy: R * 0.06)), with: .color(Color.black.opacity(0.5)))
                 // 扫光金属表圈
-                let sweep: [Color] = [0x1E1E1F, 0x56585C, 0x19191B, 0x44464A, 0x1E1E1F].map { Color(hex: $0) }
+                let sweep: [Color] = ([0x1E1E1F, 0x56585C, 0x19191B, 0x44464A, 0x1E1E1F] as [UInt32]).map { Color(hex: $0) }
                 ctx.fill(Path(ellipseIn: rect), with: .conicGradient(Gradient(colors: sweep), center: CGPoint(x: w, y: h)))
                 // 内凹金属环
                 let r2 = R * 0.86
