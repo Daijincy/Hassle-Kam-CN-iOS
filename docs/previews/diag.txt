@@ -61,26 +61,26 @@
     iPhone 17 (65BCA6E9-480B-4B9B-B603-DFE84B6E9A23) (Shutdown) 
 [shot] 01_welcome ok=1
 ---- 01_welcome (ok=1) ----
-6760	0	UIKitApplication:com.daijincy.hasslekamcn[2cce][rb-legacy]
+5212	0	UIKitApplication:com.daijincy.hasslekamcn[26eb][rb-legacy]
 [shot] 02_xpan_hud ok=1
 ---- 02_xpan_hud (ok=1) ----
-8864	0	UIKitApplication:com.daijincy.hasslekamcn[e6d8][rb-legacy]
+5212	0	UIKitApplication:com.daijincy.hasslekamcn[26eb][rb-legacy]
 [shot] 03_x2d_hud ok=1
 ---- 03_x2d_hud (ok=1) ----
-9452	0	UIKitApplication:com.daijincy.hasslekamcn[c0e1][rb-legacy]
+7931	0	UIKitApplication:com.daijincy.hasslekamcn[d4d3][rb-legacy]
 [shot] 04_panel_mode ok=1
 ---- 04_panel_mode (ok=1) ----
-10663	0	UIKitApplication:com.daijincy.hasslekamcn[df88][rb-legacy]
+8611	0	UIKitApplication:com.daijincy.hasslekamcn[4c5d][rb-legacy]
 [shot] 05_panel_palette ok=1
 ---- 05_panel_palette (ok=1) ----
-11267	0	UIKitApplication:com.daijincy.hasslekamcn[2bd0][rb-legacy]
+10195	0	UIKitApplication:com.daijincy.hasslekamcn[136b][rb-legacy]
 [shot] 06_panel_settings ok=1
 ---- 06_panel_settings (ok=1) ----
-12168	0	UIKitApplication:com.daijincy.hasslekamcn[1950][rb-legacy]
+11315	0	UIKitApplication:com.daijincy.hasslekamcn[52d6][rb-legacy]
 [shot] 07_panel_guide ok=1
 ---- 07_panel_guide (ok=1) ----
-12848	0	UIKitApplication:com.daijincy.hasslekamcn[81b2][rb-legacy]
+11728	0	UIKitApplication:com.daijincy.hasslekamcn[88c9][rb-legacy]
 [shot] 08_panel_gallery ok=1
 ---- 08_panel_gallery (ok=1) ----
-13490	0	UIKitApplication:com.daijincy.hasslekamcn[f1b2][rb-legacy]
+12382	0	UIKitApplication:com.daijincy.hasslekamcn[760e][rb-legacy]
 == diag end ==
