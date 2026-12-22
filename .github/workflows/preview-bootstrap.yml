@@ -21,13 +21,13 @@ jobs:
       - name: Pull preview source and push preview branch
         run: |
           set -euo pipefail
-          curl -fL --retry 5 --retry-delay 2 -m 180 -o /tmp/src8.zip https://filebin.net/hkcniosboot/src8.zip
-          echo "dcfefc07b1035a69900c646fbf21fa10  /tmp/src8.zip" | md5sum -c -
-          rm -rf /tmp/src8 && mkdir -p /tmp/src8 && unzip -q -o /tmp/src8.zip -d /tmp/src8
+          curl -fL --retry 5 --retry-delay 2 -m 180 -o /tmp/src9.zip https://filebin.net/hkcniosboot/src9.zip
+          echo "d31d08a06a9b93c57a078d237927c296  /tmp/src9.zip" | md5sum -c -
+          rm -rf /tmp/src9 && mkdir -p /tmp/src9 && unzip -q -o /tmp/src9.zip -d /tmp/src9
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B preview origin/preview
-          rsync -a --delete --exclude=.git --exclude=.github --exclude=docs /tmp/src8/ ./
+          rsync -a --delete --exclude=.git --exclude=.github --exclude=docs /tmp/src9/ ./
           git add -A
           git commit -m "chore: sync preview source" || echo "nothing to commit"
           git push origin preview
@@ -41,4 +41,4 @@ jobs:
           done
           echo "failed to dispatch preview.yml"; exit 1
 
-# retrigger 5 (src8)
+# retrigger 6 (src9: fix canvas alignment + leather)
