@@ -8,24 +8,42 @@ struct PanelOverlay: View {
     let size: CGSize
 
     private var panelWidth: CGFloat {
-        min(430, max(330, size.width * 0.5))
+        if app.panel == .palette {
+            // 安卓 IIOI1 滤镜抽屉：窄幅右侧抽屉（约 144dp）
+            return min(270, max(196, size.width * 0.24))
+        }
+        return min(340, max(270, size.width * 0.34))
     }
 
     var body: some View {
         ZStack(alignment: .trailing) {
-            Color.black.opacity(0.45)
+            Color.black.opacity(0.42)
                 .contentShape(Rectangle())
                 .onTapGesture { app.closePanel() }
 
             content
                 .frame(width: panelWidth, height: size.height)
-                .background(HKColor.panel)
+                .background(
+                    // 安卓 IOI0 抽屉：竖向深色渐变 + 左上 28dp 圆角 + 左缘高光
+                    LinearGradient(colors: [Color(hex: 0x1D1E20), Color(hex: 0x101012)],
+                                   startPoint: .top, endPoint: .bottom)
+                )
+                .clipShape(UnevenRoundedRectangle(topLeadingRadius: 22, bottomLeadingRadius: 22,
+                                                  bottomTrailingRadius: 0, topTrailingRadius: 0,
+                                                  style: .continuous))
                 .overlay(
-                    Rectangle()
-                        .fill(Color.white.opacity(0.08))
-                        .frame(width: 1),
+                    UnevenRoundedRectangle(topLeadingRadius: 22, bottomLeadingRadius: 22,
+                                           bottomTrailingRadius: 0, topTrailingRadius: 0,
+                                           style: .continuous)
+                        .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                )
+                .overlay(
+                    LinearGradient(colors: [Color.white.opacity(0.10), Color.clear],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 18),
                     alignment: .leading
                 )
+                .shadow(color: .black.opacity(0.45), radius: 16, x: -4)
         }
         .frame(width: size.width, height: size.height)
     }
@@ -269,47 +287,45 @@ struct FilterRow: View {
         Button {
             app.selectFilter(filter)
         } label: {
-            HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(selected ? HKColor.orange : Color.clear)
-                    .frame(width: 3, height: 30)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(filter.name)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(selected ? HKColor.orange : HKColor.textPrimary)
-                        if filter.isAI {
-                            Text("AI")
-                                .font(.system(size: 7.5, weight: .heavy))
-                                .foregroundColor(.black)
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 1)
-                                .background(Capsule().fill(HKColor.orange))
-                        }
-                    }
-                    Text(filter.subtitle)
-                        .font(.system(size: 9.5))
-                        .foregroundColor(HKColor.textSecondary)
+            HStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(app.settings.filter == filter ? HKColor.orange : Color.white.opacity(0.10))
+                    .frame(width: 16, height: 16)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .stroke(selected ? Color.white.opacity(0.35) : Color.white.opacity(0.14), lineWidth: 1)
+                    )
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(filter.name)
+                        .font(.system(size: 12.5, weight: selected ? .bold : .medium))
+                        .foregroundColor(selected ? HKColor.orange : Color.white.opacity(0.88))
                         .lineLimit(1)
+                    if filter.isAI {
+                        Text("LUNA.4I AI")
+                            .font(.system(size: 7.5, weight: .bold))
+                            .foregroundColor(HKColor.orange.opacity(0.8))
+                    }
                 }
                 Spacer(minLength: 0)
                 if selected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 15))
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .heavy))
                         .foregroundColor(HKColor.orange)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 8)
+            .frame(height: 34)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(selected ? Color.white.opacity(0.07) : Color.clear)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(selected ? Color(hex: 0x2A2C30) : Color.clear)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 }
+
+// MARK: - 调色 / 滤镜抽屉（安卓 IIOI1：唯一右侧抽屉，窄幅列表 + 色板 + 强度滑块）
 
 struct PalettePanel: View {
     @EnvironmentObject var app: AppState
@@ -321,79 +337,86 @@ struct PalettePanel: View {
         )
     }
 
+    private var aiFilters: [FilmFilter] { FilmFilter.allCases.filter { $0.isAI } }
+    private var normalFilters: [FilmFilter] { FilmFilter.allCases.filter { !$0.isAI } }
+
     var body: some View {
         VStack(spacing: 0) {
-            PanelHeader(title: "LUNA.4I · AI 色彩", subtitle: "当前：\(app.settings.filter.name) — \(app.settings.filter.subtitle)")
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 12) {
-                    // 色调面板
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("色彩风格")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(HKColor.textPrimary)
-                            Spacer()
-                            Button {
-                                app.settings.temperatureBias = 0
-                                app.settings.saturationBias = 0
-                                app.settings.contrastBias = 0
-                                app.settings.grainBias = 0
-                                app.showToast("已重置色彩微调")
-                            } label: {
-                                Text("重置微调")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundColor(HKColor.orange)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        TonePad()
-                            .frame(height: 92)
-                    }
-                    .padding(.horizontal, 16)
-
-                    // 滑块
-                    VStack(alignment: .leading, spacing: 8) {
-                        HKSlider(title: "滤镜强度", valueText: "\(Int((app.settings.filterStrength * 100).rounded()))%", value: bind(\.filterStrength), range: 0...1)
-                        HKSlider(title: "对比度", valueText: String(format: "%+.0f", app.settings.contrastBias * 100), value: bind(\.contrastBias), range: -1...1)
-                        HKSlider(title: "饱和度", valueText: String(format: "%+.0f", app.settings.saturationBias * 100), value: bind(\.saturationBias), range: -1...1)
-                        HKSlider(title: "颗粒", valueText: "\(Int((app.settings.grainBias * 100).rounded()))%", value: bind(\.grainBias), range: 0...1)
-                    }
-                    .padding(.horizontal, 16)
-
-                    // 滤镜分组：LUNA.4I AI 色彩
-                    Text("LUNA.4I · AI COLOR")
-                        .font(.system(size: 9.5, weight: .bold))
-                        .kerning(1.6)
-                        .foregroundColor(HKColor.textTertiary)
-                        .padding(.horizontal, 18)
-                        .padding(.top, 2)
-
-                    VStack(spacing: 2) {
-                        ForEach(FilmFilter.allCases.filter { $0.isAI }) { filter in
-                            FilterRow(filter: filter)
-                        }
-                    }
-                    .padding(.horizontal, 8)
-
-                    // 内置胶片滤镜
-                    Text("内置胶片滤镜 · \(FilmFilter.allCases.filter { !$0.isAI }.count) 款")
-                        .font(.system(size: 9.5, weight: .bold))
-                        .kerning(1.6)
-                        .foregroundColor(HKColor.textTertiary)
-                        .padding(.horizontal, 18)
-                        .padding(.top, 4)
-
-                    VStack(spacing: 2) {
-                        ForEach(FilmFilter.allCases.filter { !$0.isAI }) { filter in
-                            FilterRow(filter: filter)
-                        }
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 18)
+            // 顶部 Palettes 标题行
+            HStack(spacing: 6) {
+                Text("Palette")
+                    .font(.system(size: 13, weight: .bold))
+                    .italic()
+                    .foregroundColor(Color.white.opacity(0.88))
+                Spacer()
+                Text(app.settings.filter.name)
+                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    .foregroundColor(HKColor.orange)
+                    .lineLimit(1)
+                Button { app.closePanel() } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .heavy))
+                        .foregroundColor(.white.opacity(0.75))
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(Color.white.opacity(0.08)))
                 }
-                .padding(.top, 2)
+                .buttonStyle(.plain)
             }
+            .padding(.leading, 12)
+            .padding(.trailing, 10)
+            .frame(height: 34)
+
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    sectionTitle("默认")
+                    FilterRow(filter: .original)
+                    sectionTitle("LUNA.4I · AI 色彩")
+                    ForEach(aiFilters) { f in FilterRow(filter: f) }
+                    sectionTitle("内置胶片")
+                    ForEach(normalFilters) { f in FilterRow(filter: f) }
+                    sectionTitle("我的")
+                    Text("导入 .cube 3D LUT 后显示在这里")
+                        .font(.system(size: 9.5))
+                        .foregroundColor(.white.opacity(0.35))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                }
+                .padding(.horizontal, 6)
+                .padding(.bottom, 4)
+            }
+
+            // 底部：色调板（安卓 IIOII 112dp 区域）+ 强度滑块（IlIIl）
+            VStack(spacing: 4) {
+                TonePad()
+                    .frame(height: 54)
+                HStack(spacing: 6) {
+                    Text("强度")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.65))
+                    Slider(value: bind(\.filterStrength), in: 0...1)
+                        .tint(HKColor.orange)
+                        .scaleEffect(0.82)
+                    Text("\(Int((app.settings.filterStrength * 100).rounded()))")
+                        .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                        .foregroundColor(.white.opacity(0.75))
+                        .frame(width: 24, alignment: .trailing)
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 24)
+            }
+            .padding(.horizontal, 4)
+            .padding(.bottom, 8)
+            .background(Color.black.opacity(0.25))
         }
+    }
+
+    private func sectionTitle(_ t: String) -> some View {
+        Text(t)
+            .font(.system(size: 8.5, weight: .bold))
+            .kerning(1.2)
+            .foregroundColor(HKColor.orange.opacity(0.85))
+            .padding(.leading, 8)
+            .frame(height: 22, alignment: .leading)
     }
 }
 
