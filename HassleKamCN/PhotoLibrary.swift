@@ -137,6 +137,9 @@ enum LocalGallery {
         return dir
     }
 
+    /// 应用内相册最多保留的成片张数，超出后自动删除最旧的（只删本应用写入的 HKCN_*.jpg）
+    static let maxKeptFiles = 60
+
     @discardableResult
     static func save(image: UIImage) -> URL? {
         guard let data = image.jpegData(compressionQuality: 0.92) else { return nil }
@@ -144,9 +147,29 @@ enum LocalGallery {
         let url = directory.appendingPathComponent(name)
         do {
             try data.write(to: url)
+            prune()
             return url
         } catch {
             return nil
+        }
+    }
+
+    /// 清理超出上限的旧成片（按修改时间保留最新 maxCount 张）
+    static func prune(maxCount: Int = maxKeptFiles) {
+        let fm = FileManager.default
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .creationDateKey]
+        guard let files = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys)) else { return }
+        let jpgs = files.filter { $0.lastPathComponent.hasPrefix("HKCN_") && $0.pathExtension.lowercased() == "jpg" }
+        guard jpgs.count > maxCount else { return }
+        let sorted = jpgs.sorted { a, b in
+            let va = try? a.resourceValues(forKeys: keys)
+            let vb = try? b.resourceValues(forKeys: keys)
+            let da = va?.contentModificationDate ?? va?.creationDate ?? Date.distantPast
+            let db = vb?.contentModificationDate ?? vb?.creationDate ?? Date.distantPast
+            return da > db
+        }
+        for url in sorted.dropFirst(maxCount) {
+            try? fm.removeItem(at: url)
         }
     }
 

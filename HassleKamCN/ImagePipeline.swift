@@ -302,15 +302,33 @@ final class ImagePipeline {
 
     // MARK: - 相框 / 水印
 
-    static func infoLine(skin: CameraSkin, mode: CaptureMode, grade: GradeSettings, wide169: Bool) -> String {
+    /// 快门时间格式化为 "1/60s" 或 "2.5s"
+    static func formatShutter(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds > 0 else { return "" }
+        if seconds >= 1.0 { return String(format: "%.1fs", seconds) }
+        let denom = max(1, Int((1.0 / seconds).rounded()))
+        return "1/\(denom)s"
+    }
+
+    /// 信息行：画幅比例 · 真实快门 · 真实光圈 · 真实 ISO · EV（缺少实测参数时省略对应项，不再写死假 EXIF）
+    static func infoLine(skin: CameraSkin, mode: CaptureMode, grade: GradeSettings, wide169: Bool, exif: ExifSnapshot?) -> String {
         let ratio: String
         if skin == .xpan {
             ratio = "65:24"
         } else {
             ratio = wide169 ? "16:9" : "4:3"
         }
-        let ev = String(format: "%+.1f", grade.ev)
-        return "\(ratio) · 1/125s · f/1.8 · ISO 100 · EV \(ev)"
+        var parts: [String] = [ratio]
+        if let exif = exif {
+            if let t = exif.exposureTime, t > 0 {
+                let s = formatShutter(t)
+                if !s.isEmpty { parts.append(s) }
+            }
+            if let f = exif.fNumber, f > 0 { parts.append(String(format: "f/%.1f", f)) }
+            if let iso = exif.iso, iso > 0 { parts.append(String(format: "ISO %.0f", iso)) }
+        }
+        parts.append("EV " + String(format: "%+.1f", grade.ev))
+        return parts.joined(separator: " · ")
     }
 
     private static func drawText(_ text: String, font: UIFont, color: UIColor, tracking: CGFloat = 0, alignment: NSTextAlignment = .center, rect: CGRect) {
@@ -338,14 +356,14 @@ final class ImagePipeline {
     /// 生成带相框 / 水印的成片（纯值参数，可在后台线程安全调用）
     static func composeFrame(image: UIImage, style: FrameStyle, mode: CaptureMode, aspect: CGFloat, ev: Double,
                              grade gradeIn: GradeSettings, skin: CameraSkin, wide169: Bool,
-                             watermarkEnabled: Bool, model name: String) -> UIImage {
+                             watermarkEnabled: Bool, model name: String, exif: ExifSnapshot?) -> UIImage {
         if style == .none { return image }
         let photo = normalized(image)
         let W = photo.size.width
         let H = photo.size.height
         var grade = gradeIn
         grade.ev = ev
-        let info = infoLine(skin: skin, mode: mode, grade: grade, wide169: wide169)
+        let info = infoLine(skin: skin, mode: mode, grade: grade, wide169: wide169, exif: exif)
         let model = name.isEmpty ? "Hassle Kam CN" : name
         let paper = UIColor(red: 0.957, green: 0.945, blue: 0.925, alpha: 1.0)
         let ink = UIColor(red: 0.10, green: 0.10, blue: 0.11, alpha: 1.0)

@@ -3,9 +3,23 @@ import Photos
 import AVFoundation
 import CoreImage
 
+/// 一次拍摄时的真实曝光参数（用于相框水印信息行）
+struct ExifSnapshot {
+    var exposureTime: Double? = nil   // 快门时间（秒）
+    var fNumber: Double? = nil        // 光圈值
+    var iso: Double? = nil            // 感光度
+}
+
 struct CapturedPhoto {
     let image: UIImage
     let rawData: Data?
+    let exif: ExifSnapshot?
+}
+
+/// 取景预览帧的独立发布通道：30fps 的帧更新只驱动取景画面本身刷新，
+/// 不再经过 AppState.objectWillChange，避免整棵 HUD 每帧重算。
+final class PreviewFeed: ObservableObject {
+    @Published var image: UIImage?
 }
 
 enum CameraError: LocalizedError {
@@ -38,7 +52,8 @@ final class CameraEngine: NSObject, ObservableObject {
     private let ciContext = CIContext(options: nil)
     private var configured = false
 
-    @Published var previewImage: UIImage?
+    /// 取景预览帧（独立 ObjectWillChange 通道，不随 CameraEngine 的属性发布）
+    let preview = PreviewFeed()
     @Published var authorized = false
     @Published var usingSample = true
     @Published var isRecordingMovie = false
@@ -66,6 +81,7 @@ final class CameraEngine: NSObject, ObservableObject {
     private var processingImage: UIImage?
     private var processingRaw: Data?
     private var processingError: Error?
+    private var pendingExif: ExifSnapshot?
     private var movieCompletion: ((Result<URL, Error>) -> Void)?
     private var currentAVOrientation: AVCaptureVideoOrientation = .landscapeRight
 
@@ -74,7 +90,7 @@ final class CameraEngine: NSObject, ObservableObject {
 
     override init() {
         super.init()
-        previewImage = UIImage(named: "sample_xpan")
+        preview.image = UIImage(named: "sample_xpan")
     }
 
     // MARK: 生命周期
@@ -266,6 +282,16 @@ final class CameraEngine: NSObject, ObservableObject {
             self.processingRaw = nil
             self.processingError = nil
 
+            // 记录当前真实的曝光参数（快门时间 / 光圈 / ISO），写入相框水印
+            var exif = ExifSnapshot()
+            let duration = CMTimeGetSeconds(device.exposureDuration)
+            if duration.isFinite && duration > 0 { exif.exposureTime = duration }
+            let aperture = Double(device.lensAperture)
+            if aperture > 0 { exif.fNumber = aperture }
+            let iso = Double(device.iso)
+            if iso > 0 { exif.iso = iso }
+            self.pendingExif = exif
+
             var settings: AVCapturePhotoSettings
             if raw, self.photoOutput.isAppleProRAWSupported, self.photoOutput.isAppleProRAWEnabled, let rawType = self.photoOutput.availableRawPhotoPixelFormatTypes.first {
                 settings = AVCapturePhotoSettings(rawPixelFormatType: rawType, processedFormat: [AVVideoCodecKey: AVVideoCodecType.jpeg])
@@ -297,7 +323,7 @@ extension CameraEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
         let current = self.grade
         guard let img = ImagePipeline.previewFrame(from: buffer, grade: current, maxWidth: 1100) else { return }
         DispatchQueue.main.async {
-            self.previewImage = img
+            self.preview.image = img
             if self.usingSample { self.usingSample = false }
         }
     }
@@ -335,10 +361,12 @@ extension CameraEngine: AVCapturePhotoCaptureDelegate {
             self.photoCompletion = nil
             let img = self.processingImage
             let raw = self.processingRaw
+            let exif = self.pendingExif
+            self.pendingExif = nil
             let err = error ?? self.processingError
             DispatchQueue.main.async {
                 if let img = img {
-                    completion?(.success(CapturedPhoto(image: img, rawData: raw)))
+                    completion?(.success(CapturedPhoto(image: img, rawData: raw, exif: exif)))
                 } else {
                     completion?(.failure(err ?? CameraError.captureFailed))
                 }

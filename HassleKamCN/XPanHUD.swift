@@ -3,6 +3,23 @@ import UIKit
 
 // MARK: - 取景视窗（实时预览 + 相框叠层 + 点按对焦）
 
+/// 仅订阅预览帧通道的取景画面：30fps 的预览刷新只重绘本视图，不触发整个 HUD 刷新
+struct PreviewFrameView: View {
+    @ObservedObject var feed: PreviewFeed
+
+    var body: some View {
+        GeometryReader { g in
+            if let img = feed.image {
+                Image(uiImage: img)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: g.size.width, height: g.size.height)
+                    .clipped()
+            }
+        }
+    }
+}
+
 struct ViewfinderWindow: View {
     @EnvironmentObject var app: AppState
     let corner: CGFloat
@@ -14,13 +31,7 @@ struct ViewfinderWindow: View {
             ZStack(alignment: .topLeading) {
                 Color.black
 
-                if let img = app.engine.previewImage {
-                    Image(uiImage: img)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: g.size.width, height: g.size.height)
-                        .clipped()
-                }
+                PreviewFrameView(feed: app.engine.preview)
 
                 // 双重曝光：第一张半透明叠在取景画面上
                 if let first = app.pendingFirstExposure {
@@ -64,8 +75,29 @@ struct ViewfinderWindow: View {
                 DragGesture(minimumDistance: 0)
                     .onEnded { value in
                         guard g.size.width > 0, g.size.height > 0 else { return }
-                        let p = CGPoint(x: value.location.x / g.size.width, y: value.location.y / g.size.height)
-                        app.handleTapFocus(at: p)
+                        let loc = value.location
+                        // 对焦框显示位置：取景框内的归一化坐标
+                        let viewP = CGPoint(x: min(1, max(0, loc.x / g.size.width)),
+                                            y: min(1, max(0, loc.y / g.size.height)))
+                        // 传给相机的位置：按 preview 的 aspect-fill 居中等比裁切换算回画面坐标
+                        var deviceP = viewP
+                        if let img = app.engine.preview.image, img.size.width > 0, img.size.height > 0 {
+                            let imgAspect = img.size.width / img.size.height
+                            let viewAspect = g.size.width / g.size.height
+                            var dispW = g.size.width
+                            var dispH = g.size.height
+                            if imgAspect > viewAspect {
+                                dispW = g.size.height * imgAspect   // 画面更宽：按高度撑满，左右两侧被裁掉
+                            } else {
+                                dispH = g.size.width / imgAspect    // 画面更高：按宽度撑满，上下两侧被裁掉
+                            }
+                            let originX = (g.size.width - dispW) / 2.0
+                            let originY = (g.size.height - dispH) / 2.0
+                            let u = (loc.x - originX) / dispW
+                            let v = (loc.y - originY) / dispH
+                            deviceP = CGPoint(x: min(1, max(0, u)), y: min(1, max(0, v)))
+                        }
+                        app.handleTapFocus(at: viewP, devicePoint: deviceP)
                     }
             )
             .simultaneousGesture(

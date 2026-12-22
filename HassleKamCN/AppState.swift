@@ -42,6 +42,7 @@ final class AppState: ObservableObject {
     private var toastWork: DispatchWorkItem?
     private var captureCancelled = false
     private var collectedRaw: Data?
+    private var collectedExif: ExifSnapshot?
     private var recentURLs: [URL] = []
     private var countdownToken = 0
     private var viewerLoading = false
@@ -107,6 +108,7 @@ final class AppState: ObservableObject {
     /// 重新加载应用内相册缩略图（后台降采样，主线程只更新结果）
     func refreshGallery() {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            LocalGallery.prune()
             let urls = LocalGallery.recentURLs(limit: 24)
             let thumbs = urls.compactMap { LocalGallery.downsample(url: $0, maxPixel: 480) }
             DispatchQueue.main.async {
@@ -244,9 +246,12 @@ final class AppState: ObservableObject {
         engine.setZoom(CGFloat(next))
     }
 
-    func handleTapFocus(at point: CGPoint) {
-        engine.focus(at: point)
-        focusPoint = point
+    /// - Parameters:
+    ///   - viewPoint: 取景框内的归一化坐标（0...1），仅用于显示对焦框
+    ///   - devicePoint: 按 aspect-fill 裁切换算后的画面归一化坐标（0...1），传给相机对焦/测光
+    func handleTapFocus(at viewPoint: CGPoint, devicePoint: CGPoint? = nil) {
+        engine.focus(at: devicePoint ?? viewPoint)
+        focusPoint = viewPoint
         focusTick += 1
     }
 
@@ -328,7 +333,8 @@ final class AppState: ObservableObject {
         let generator = UIImpactFeedbackGenerator(style: .medium)
         generator.impactOccurred()
         if settings.shutterSound {
-            AudioServicesPlaySystemSound(1108)
+            // 经典机械快门 1108；关闭“经典机械快门音”后使用更轻的快门声 1104
+            AudioServicesPlaySystemSound(settings.classicShutter ? 1108 : 1104)
         }
         withAnimation(.easeOut(duration: 0.06)) {
             shutterFlash = true
@@ -353,7 +359,7 @@ final class AppState: ObservableObject {
             switch result {
             case .success(let photo):
                 let graded = ImagePipeline.processPhoto(photo.image, grade: self.currentGrade)
-                self.finishPhoto(graded, raw: photo.rawData, mode: mode)
+                self.finishPhoto(graded, raw: photo.rawData, mode: mode, exif: photo.exif)
             case .failure(let error):
                 self.isBusy = false
                 self.busyProgress = nil
@@ -368,6 +374,7 @@ final class AppState: ObservableObject {
         isBusy = true
         captureCancelled = false
         collectedRaw = nil
+        collectedExif = nil
         busyText = "拍摄中 1/3"
         busyProgress = 0.05
         playShutter()
@@ -396,6 +403,8 @@ final class AppState: ObservableObject {
                         let graded = ImagePipeline.processPhoto(photo.image, grade: self.currentGrade)
                         self.bracketFrames.append(graded)
                         if askRaw, let raw = photo.rawData { self.collectedRaw = raw }
+                        // 以中间帧（第 2 帧）的实测曝光参数作为水印信息
+                        if index == 1 { self.collectedExif = photo.exif }
                     case .failure(let error):
                         if self.bracketFrames.isEmpty {
                             self.isBusy = false
@@ -446,7 +455,7 @@ final class AppState: ObservableObject {
             DispatchQueue.main.async {
                 self.busyText = "正在保存"
                 self.busyProgress = 0.9
-                self.finishPhoto(result, raw: self.collectedRaw, mode: mode)
+                self.finishPhoto(result, raw: self.collectedRaw, mode: mode, exif: self.collectedExif)
             }
         }
     }
@@ -456,6 +465,7 @@ final class AppState: ObservableObject {
     private func captureNightArt() {
         isBusy = true
         captureCancelled = false
+        collectedExif = nil
         busyText = "LUNA Night · 拍摄 1/5"
         busyProgress = 0.05
         playShutter()
@@ -479,6 +489,8 @@ final class AppState: ObservableObject {
                         // 注意：这里先不入滤镜。夜景会在 finishNightArt 里由 nightEnhance 统一套一次配方；
                         // 若这里再调 processPhoto，会造成滤镜被叠加两次（对比/饱和/色温全部翻倍）。
                         self.bracketFrames.append(photo.image)
+                        // 以正中间曝光帧的实测参数作为水印信息
+                        if index == offsets.count / 2 { self.collectedExif = photo.exif }
                     case .failure(let error):
                         if self.bracketFrames.isEmpty {
                             self.isBusy = false
@@ -514,7 +526,7 @@ final class AppState: ObservableObject {
             DispatchQueue.main.async {
                 self?.busyText = "正在保存"
                 self?.busyProgress = 0.92
-                self?.finishPhoto(enhanced, raw: nil, mode: .nightArt)
+                self?.finishPhoto(enhanced, raw: nil, mode: .nightArt, exif: self?.collectedExif)
             }
         }
     }
@@ -567,7 +579,7 @@ final class AppState: ObservableObject {
                         let merged = ImagePipeline.blendDoubleExposure(first: first, second: second)
                         DispatchQueue.main.async {
                             self.pendingFirstExposure = nil
-                            self.finishPhoto(merged, raw: nil, mode: .doubleExposure, toastText: "已混合两次曝光")
+                            self.finishPhoto(merged, raw: nil, mode: .doubleExposure, toastText: "已混合两次曝光", exif: photo.exif)
                         }
                     }
                 case .failure(let error):
@@ -598,7 +610,7 @@ final class AppState: ObservableObject {
 
     // MARK: 统一成片与保存
 
-    private func finishPhoto(_ image: UIImage, raw: Data?, mode: CaptureMode, toastText: String? = nil) {
+    private func finishPhoto(_ image: UIImage, raw: Data?, mode: CaptureMode, toastText: String? = nil, exif: ExifSnapshot? = nil) {
         busyText = "正在保存"
         // 在主线程快照所有需要的参数，随后把裁切 / 相框 / 写盘等重活放到后台队列，
         // 避免 1200 万像素的 CoreImage + UIGraphicsImageRenderer 阻塞 UI。
@@ -611,6 +623,7 @@ final class AppState: ObservableObject {
         let wmOn = settings.watermarkEnabled
         let modelName = settings.watermarkName
         let evNow = ev
+        let exifSnap = exif ?? collectedExif
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
@@ -618,7 +631,7 @@ final class AppState: ObservableObject {
             if frameOn {
                 output = ImagePipeline.composeFrame(image: output, style: style, mode: mode, aspect: aspect, ev: evNow,
                                                     grade: snapGrade, skin: skin, wide169: wide169,
-                                                    watermarkEnabled: wmOn, model: modelName)
+                                                    watermarkEnabled: wmOn, model: modelName, exif: exifSnap)
             }
             LocalGallery.save(image: output)
             DispatchQueue.main.async {

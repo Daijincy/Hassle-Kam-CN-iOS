@@ -404,7 +404,7 @@ struct SettingsPanel: View {
 
     /// 从 Bundle 读取版本号（Info.plist 的 CFBundleShortVersionString 来自 MARKETING_VERSION）
     private static var versionText: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.1"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.2"
     }
 
     private func bind<T>(_ keyPath: ReferenceWritableKeyPath<SettingsStore, T>) -> Binding<T> {
@@ -480,6 +480,13 @@ struct SettingsPanel: View {
                             settingLabel("快门音效", detail: "拍摄时播放机械快门声")
                         }
                         .toggleStyle(SwitchToggleStyle(tint: HKColor.orange))
+
+                        Toggle(isOn: bind(\.classicShutter)) {
+                            settingLabel("经典机械快门音", detail: "开启为经典机械快门声，关闭为轻柔快门声")
+                        }
+                        .toggleStyle(SwitchToggleStyle(tint: HKColor.orange))
+                        .opacity(app.settings.shutterSound ? 1.0 : 0.45)
+                        .disabled(!app.settings.shutterSound)
 
                         Toggle(isOn: bind(\.flashOn)) {
                             settingLabel("闪光灯", detail: "拍照时开启 LED 闪光（需设备支持）")
