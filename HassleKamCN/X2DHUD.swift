@@ -87,12 +87,21 @@ struct X2DHUD: View {
                 .frame(width: previewRect.width, height: previewRect.height)
                 .position(x: previewRect.midX, y: previewRect.midY)
 
-            // 屏幕下方 HASSELBLAD 铭文
-            Text("H A S S E L B L A D")
-                .font(.custom("TimesNewRomanPSMT", size: 9.5))
-                .kerning(1.6)
-                .foregroundColor(Color.white.opacity(0.5))
-                .position(x: bezelRect.midX, y: bezelRect.maxY - 15)
+            // 屏幕下方 HASSELBLAD 铭文（原版字标，暗底保持白色）
+            if let mark = BrandAssets.wordmarkWhite {
+                Image(uiImage: mark)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(height: 9.5)
+                    .opacity(0.5)
+                    .position(x: bezelRect.midX, y: bezelRect.maxY - 15)
+            } else {
+                Text("H A S S E L B L A D")
+                    .font(.custom("TimesNewRomanPSMT", size: 9.5))
+                    .kerning(1.6)
+                    .foregroundColor(Color.white.opacity(0.5))
+                    .position(x: bezelRect.midX, y: bezelRect.maxY - 15)
+            }
 
             // 水平仪（屏内底部）
             if app.settings.levelEnabled && !app.engine.usingSample {

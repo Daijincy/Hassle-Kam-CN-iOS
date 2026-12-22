@@ -404,7 +404,7 @@ struct SettingsPanel: View {
 
     /// 从 Bundle 读取版本号（Info.plist 的 CFBundleShortVersionString 来自 MARKETING_VERSION）
     private static var versionText: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.2"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.3"
     }
 
     private func bind<T>(_ keyPath: ReferenceWritableKeyPath<SettingsStore, T>) -> Binding<T> {

@@ -2,8 +2,8 @@
 # 准备 App 图标与界面素材（从素材包下载并校验 md5，解压到工程资源目录）
 set -euo pipefail
 
-ASSET_URL="https://aka.doubaocdn.com/s/U51bJGW8IH"
-EXPECTED_MD5="e711b49bfe4af306e6ec0e3a0a6b11a9"
+ASSET_URL="https://aka.doubaocdn.com/s/BxfmVE0UK8"
+EXPECTED_MD5="2f189d5852a0ba915a424e9a5e68198a"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -29,7 +29,8 @@ unzip -q -o "$TMP/assets.zip" -d "$TMP/out"
 cp "$TMP/out/AppIcon.png" HassleKamCN/Assets.xcassets/AppIcon.appiconset/AppIcon.png
 cp "$TMP/out/AppIcon.png" HassleKamCN/Resources/AppIconPreview.png
 
-for f in hb_wordmark.png xpan_logo_dark.png luna_wordmark_dark.png x2d_wordmark.png \
+for f in hb_wordmark.png hb_wordmark_tag.png hb_wordmark_vec.pdf xpan_logo_vec.pdf luna_wordmark_vec.pdf \
+         xpan_logo_dark.png luna_wordmark_dark.png x2d_wordmark.png \
          yume_wordmark_white.png x2d_engrave.png x2d_shutter.png cam_x2d.png cam_xpan.png \
          x2d_leather.png sample_xpan.jpg sample_x2d.jpg intro_night.jpg sample_cat.jpg; do
   if [ -f "$TMP/out/$f" ]; then

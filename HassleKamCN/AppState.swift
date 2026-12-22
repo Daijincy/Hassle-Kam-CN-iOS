@@ -52,6 +52,21 @@ final class AppState: ObservableObject {
         refreshGallery()
         engine.grade = settings.grade
 
+        #if targetEnvironment(simulator)
+        // 仅 iOS 模拟器（GitHub Actions 截图预览用）：通过环境变量强制打开某个面板 / 滤镜，
+        // 方便自动截取各界面；真机 Release 构建中此段不参与编译，不影响功能。
+        let previewEnv = ProcessInfo.processInfo.environment
+        if let raw = previewEnv["HK_PREVIEW_PANEL"], let p = ActivePanel(rawValue: raw) {
+            panel = p
+        }
+        if let raw = previewEnv["HK_PREVIEW_FILTER"], let f = FilmFilter(rawValue: raw) {
+            settings.filter = f
+        }
+        if let raw = previewEnv["HK_PREVIEW_MODE"], let m = Int(raw), let cm = CaptureMode(rawValue: m) {
+            settings.mode = cm
+        }
+        #endif
+
         settings.objectWillChange
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
