@@ -90,7 +90,7 @@ final class CameraEngine: NSObject, ObservableObject {
 
     override init() {
         super.init()
-        preview.image = UIImage(named: "sample_xpan")
+        preview.image = UIImage(named: "sample_xpan.jpg")
     }
 
     // MARK: 生命周期

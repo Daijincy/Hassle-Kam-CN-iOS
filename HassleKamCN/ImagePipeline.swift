@@ -270,7 +270,35 @@ final class ImagePipeline {
         return render(img.cropped(to: ci.extent)) ?? normalized(image)
     }
 
-    /// LUNA UP：超分辨率放大（Lanczos）+ 轻度锐化
+    /// LUNA UP：复刻安卓原版「100MP 插值」的像素目标逻辑
+    /// - 竖幅 / 4:3（h × 5 > w × 3）：目标约 1 亿像素；宽幅：目标约 5800 万像素（原版文案「超高像素 · 55.8 MP」）
+    /// - 线性倍率 = min(1.5, √(目标 ÷ 原像素))，上限 1.5×（与原版 smali 中 0x5f5e100 / 0x3750280 及 1.5f 一致）
+    /// - 原版本质是插值放大（「100MP 插值」），并非 AI 超分；这里用 Lanczos 重采样 + UnsharpMask 细节增强
+    /// 返回放大后的图、实际线性倍率、目标像素数
+    static func upsampleLunaUp(_ image: UIImage) -> (image: UIImage, factor: CGFloat, targetPixels: Int) {
+        let base = normalized(image)
+        guard let cg = base.cgImage else { return (base, 1, 0) }
+        let w = CGFloat(cg.width), h = CGFloat(cg.height)
+        guard w > 0, h > 0 else { return (base, 1, 0) }
+        let target: Double = (h * 5 > w * 3) ? 100_000_000 : 58_000_000
+        let factor = CGFloat(min(1.5, sqrt(target / Double(w * h))))
+        guard factor > 1.001 else { return (base, 1, Int(w * h)) }
+        let ci = toCIImage(base)
+        let scaled = apply("CILanczosScaleTransform", ci, [
+            kCIInputScaleKey: factor,
+            kCIInputAspectRatioKey: 1.0
+        ])
+        let sharp = apply("CIUnsharpMask", scaled, [
+            kCIInputRadiusKey: 2.2,
+            kCIInputIntensityKey: 0.38
+        ])
+        let ext = scaled.extent
+        let out = render(sharp.cropped(to: ext).transformed(by: CGAffineTransform(translationX: -ext.origin.x, y: -ext.origin.y)))
+        guard let final = out else { return (base, 1, Int(w * h)) }
+        return (final, factor, Int(final.cgImage.map { CGFloat($0.width * $0.height) } ?? target))
+    }
+
+    /// LUNA UP：超分辨率放大（Lanczos）+ 轻度锐化（旧接口，保留兼容）
     static func upscale(_ image: UIImage, factor: CGFloat = 1.6) -> UIImage {
         let ci = toCIImage(image)
         let scaled = apply("CILanczosScaleTransform", ci, [

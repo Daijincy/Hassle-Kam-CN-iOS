@@ -455,12 +455,20 @@ final class AppState: ObservableObject {
             guard let self = self else { return }
             let merged = ImagePipeline.mergeHDR(frames: frames) ?? frames[0]
             var result = merged
+            var upToast: String?
             if mode == .up {
                 DispatchQueue.main.async {
                     self.busyText = "超分辨率处理"
                     self.busyProgress = 0.82
                 }
-                result = ImagePipeline.upscale(merged, factor: 1.6)
+                let up = ImagePipeline.upsampleLunaUp(merged)
+                result = up.image
+                if up.factor > 1.001 {
+                    let mp = Double(up.targetPixels) / 1_000_000.0
+                    upToast = String(format: "LUNA UP · 插值放大 ×%.2f → 约 %.1f MP", up.factor, mp)
+                } else {
+                    upToast = "LUNA UP · 原图已达目标像素，未再放大"
+                }
             } else if mode == .hqRaw && self.collectedRaw == nil {
                 DispatchQueue.main.async {
                     self.showToast("HQ RAW 不可用（设备未提供 RAW 数据）— 已用多帧 JPEG 合成")
@@ -471,6 +479,7 @@ final class AppState: ObservableObject {
                 self.busyText = "正在保存"
                 self.busyProgress = 0.9
                 self.finishPhoto(result, raw: self.collectedRaw, mode: mode, exif: self.collectedExif)
+                if let t = upToast { self.showToast(t) }
             }
         }
     }

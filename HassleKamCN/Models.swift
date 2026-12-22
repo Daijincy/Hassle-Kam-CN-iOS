@@ -62,7 +62,7 @@ enum CaptureMode: Int, CaseIterable, Identifiable {
         case .normal: return "LUNA.4I 标准画质"
         case .hq: return "多帧合成 · 降噪增清"
         case .hqRaw: return "RAW 级数据 · 高动态"
-        case .up: return "超高像素 · 细节增强"
+        case .up: return "100MP 插值 · 超高像素"
         case .nightArt: return "多帧夜景 · 艺术调色"
         case .liveArt: return "约 3 秒动态短片"
         case .doubleExposure: return "两次曝光 · 叠影合成"
