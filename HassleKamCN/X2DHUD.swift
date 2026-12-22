@@ -329,7 +329,7 @@ struct X2DHUD: View {
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
                 .background(Capsule().fill(Color.black.opacity(0.5)))
-                .position(x: cx, y: grip.minY + 88)
+                .position(x: cx + 48, y: grip.minY + 42)
         }
     }
 
