@@ -357,3 +357,118 @@ struct LevelIndicator: View {
         .animation(.easeOut(duration: 0.12), value: motion.tilt)
     }
 }
+
+// MARK: - 取景视窗（实时预览 + 点按对焦）
+
+struct PreviewFrameView: View {
+    @ObservedObject var feed: PreviewFeed
+
+    var body: some View {
+        GeometryReader { g in
+            if let img = feed.image {
+                Image(uiImage: img)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: g.size.width, height: g.size.height)
+                    .clipped()
+            }
+        }
+    }
+}
+
+struct ViewfinderWindow: View {
+    @EnvironmentObject var app: AppState
+    let corner: CGFloat
+    let showGrid: Bool
+    var showOverlayChips: Bool = false
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .topLeading) {
+                Color.black
+
+                PreviewFrameView(feed: app.engine.preview)
+
+                // 双重曝光：第一张半透明叠在取景画面上
+                if let first = app.pendingFirstExposure {
+                    Image(uiImage: first)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: g.size.width, height: g.size.height)
+                        .clipped()
+                        .opacity(0.45)
+                }
+
+                if showGrid {
+                    GridOverlay()
+                }
+
+                // 仅在相机不可用且没有示例画面时提示；模拟器里已有 sample_xpan 示例画面，不再叠这行字（否则会盖住顶部控件）
+                if app.engine.usingSample && app.engine.preview.image == nil {
+                    Text(app.engine.authorized ? "正在启动相机…" : "示例画面 · 请在系统设置中允许访问相机")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(.white.opacity(0.86))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.black.opacity(0.46)))
+                        .padding(8)
+                }
+
+                if let fp = app.focusPoint {
+                    FocusReticle()
+                        .frame(width: 56, height: 56)
+                        .position(x: fp.x * g.size.width, y: fp.y * g.size.height)
+                        .id(app.focusTick)
+                        .allowsHitTesting(false)
+                }
+
+                if app.shutterFlash {
+                    Color.black.opacity(0.82)
+                }
+            }
+            .frame(width: g.size.width, height: g.size.height)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onEnded { value in
+                        guard g.size.width > 0, g.size.height > 0 else { return }
+                        let loc = value.location
+                        // 对焦框显示位置：取景框内的归一化坐标
+                        let viewP = CGPoint(x: min(1, max(0, loc.x / g.size.width)),
+                                            y: min(1, max(0, loc.y / g.size.height)))
+                        // 传给相机的位置：按 preview 的 aspect-fill 居中等比裁切换算回画面坐标
+                        var deviceP = viewP
+                        if let img = app.engine.preview.image, img.size.width > 0, img.size.height > 0 {
+                            let imgAspect = img.size.width / img.size.height
+                            let viewAspect = g.size.width / g.size.height
+                            var dispW = g.size.width
+                            var dispH = g.size.height
+                            if imgAspect > viewAspect {
+                                dispW = g.size.height * imgAspect   // 画面更宽：按高度撑满，左右两侧被裁掉
+                            } else {
+                                dispH = g.size.width / imgAspect    // 画面更高：按宽度撑满，上下两侧被裁掉
+                            }
+                            let originX = (g.size.width - dispW) / 2.0
+                            let originY = (g.size.height - dispH) / 2.0
+                            let u = (loc.x - originX) / dispW
+                            let v = (loc.y - originY) / dispH
+                            deviceP = CGPoint(x: min(1, max(0, u)), y: min(1, max(0, v)))
+                        }
+                        app.handleTapFocus(at: viewP, devicePoint: deviceP)
+                    }
+            )
+            .simultaneousGesture(
+                MagnificationGesture()
+                    .onEnded { value in
+                        app.adjustZoom(by: Double(value - 1.0))
+                    }
+            )
+        }
+        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .stroke(Color.white.opacity(0.16), lineWidth: 1)
+        )
+    }
+}
+

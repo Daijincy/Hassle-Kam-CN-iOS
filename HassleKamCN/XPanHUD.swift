@@ -1,564 +1,685 @@
 import SwiftUI
 import UIKit
 
-// MARK: - 取景视窗（实时预览 + 相框叠层 + 点按对焦）
-
-/// 仅订阅预览帧通道的取景画面：30fps 的预览刷新只重绘本视图，不触发整个 HUD 刷新
-struct PreviewFrameView: View {
-    @ObservedObject var feed: PreviewFeed
-
-    var body: some View {
-        GeometryReader { g in
-            if let img = feed.image {
-                Image(uiImage: img)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: g.size.width, height: g.size.height)
-                    .clipped()
-            }
-        }
-    }
-}
-
-struct ViewfinderWindow: View {
-    @EnvironmentObject var app: AppState
-    let corner: CGFloat
-    let showGrid: Bool
-    var showOverlayChips: Bool = false
-
-    var body: some View {
-        GeometryReader { g in
-            ZStack(alignment: .topLeading) {
-                Color.black
-
-                PreviewFrameView(feed: app.engine.preview)
-
-                // 双重曝光：第一张半透明叠在取景画面上
-                if let first = app.pendingFirstExposure {
-                    Image(uiImage: first)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: g.size.width, height: g.size.height)
-                        .clipped()
-                        .opacity(0.45)
-                }
-
-                if showGrid {
-                    GridOverlay()
-                }
-
-                // 仅在相机不可用且没有示例画面时提示；模拟器里已有 sample_xpan 示例画面，不再叠这行字（否则会盖住顶部控件）
-                if app.engine.usingSample && app.engine.preview.image == nil {
-                    Text(app.engine.authorized ? "正在启动相机…" : "示例画面 · 请在系统设置中允许访问相机")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(.white.opacity(0.86))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(Color.black.opacity(0.46)))
-                        .padding(8)
-                }
-
-                if let fp = app.focusPoint {
-                    FocusReticle()
-                        .frame(width: 56, height: 56)
-                        .position(x: fp.x * g.size.width, y: fp.y * g.size.height)
-                        .id(app.focusTick)
-                        .allowsHitTesting(false)
-                }
-
-                if app.shutterFlash {
-                    Color.black.opacity(0.82)
-                }
-            }
-            .frame(width: g.size.width, height: g.size.height)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onEnded { value in
-                        guard g.size.width > 0, g.size.height > 0 else { return }
-                        let loc = value.location
-                        // 对焦框显示位置：取景框内的归一化坐标
-                        let viewP = CGPoint(x: min(1, max(0, loc.x / g.size.width)),
-                                            y: min(1, max(0, loc.y / g.size.height)))
-                        // 传给相机的位置：按 preview 的 aspect-fill 居中等比裁切换算回画面坐标
-                        var deviceP = viewP
-                        if let img = app.engine.preview.image, img.size.width > 0, img.size.height > 0 {
-                            let imgAspect = img.size.width / img.size.height
-                            let viewAspect = g.size.width / g.size.height
-                            var dispW = g.size.width
-                            var dispH = g.size.height
-                            if imgAspect > viewAspect {
-                                dispW = g.size.height * imgAspect   // 画面更宽：按高度撑满，左右两侧被裁掉
-                            } else {
-                                dispH = g.size.width / imgAspect    // 画面更高：按宽度撑满，上下两侧被裁掉
-                            }
-                            let originX = (g.size.width - dispW) / 2.0
-                            let originY = (g.size.height - dispH) / 2.0
-                            let u = (loc.x - originX) / dispW
-                            let v = (loc.y - originY) / dispH
-                            deviceP = CGPoint(x: min(1, max(0, u)), y: min(1, max(0, v)))
-                        }
-                        app.handleTapFocus(at: viewP, devicePoint: deviceP)
-                    }
-            )
-            .simultaneousGesture(
-                MagnificationGesture()
-                    .onEnded { value in
-                        app.adjustZoom(by: Double(value - 1.0))
-                    }
-            )
-        }
-        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .stroke(Color.white.opacity(0.16), lineWidth: 1)
-        )
-    }
-}
-
-// MARK: - 快门按钮（白色机械快门 / 橙色 X2D 快门）
-
-struct ShutterButton: View {
-    let diameter: CGFloat
-    var orange: Bool = false
-    var recording: Bool = false
-    var busy: Bool = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            ZStack {
-                Circle()
-                    .fill(Color.white.opacity(0.08))
-                    .frame(width: diameter + 12, height: diameter + 12)
-                Circle()
-                    .stroke(Color.white.opacity(0.55), lineWidth: 2)
-                    .frame(width: diameter, height: diameter)
-                if orange {
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [Color(hex: 0xFFD27A), Color(hex: 0xFF8A1E), Color(hex: 0xC05604)],
-                                center: .init(x: 0.35, y: 0.3),
-                                startRadius: 2,
-                                endRadius: diameter * 0.7
-                            )
-                        )
-                        .frame(width: diameter - 10, height: diameter - 10)
-                    Image(systemName: "h.circle.fill")
-                        .font(.system(size: diameter * 0.34, weight: .bold))
-                        .foregroundColor(.black.opacity(0.55))
-                } else {
-                    Circle()
-                        .fill(Color(hex: 0xF3F3F1))
-                        .frame(width: diameter - 12, height: diameter - 12)
-                    if busy {
-                        ProgressView()
-                            .progressViewStyle(.circular)
-                            .tint(.black.opacity(0.7))
-                            .scaleEffect(0.8)
-                    } else if recording {
-                        RoundedRectangle(cornerRadius: 4)
-                            .fill(HKColor.danger)
-                            .frame(width: diameter * 0.3, height: diameter * 0.3)
-                    }
-                }
-            }
-            .frame(width: diameter + 14, height: diameter + 14)
-            .contentShape(Circle())
-        }
-        .buttonStyle(ShutterPressStyle())
-    }
-}
-
-struct ShutterPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.92 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-    }
-}
-
-/// 相册缩略图按钮
-struct ThumbButton: View {
-    @EnvironmentObject var app: AppState
-    var size: CGFloat = 40
-
-    var body: some View {
-        Button {
-            app.openPanel(.gallery)
-        } label: {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.white.opacity(0.07))
-                if let img = app.lastPhoto {
-                    Image(uiImage: img)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: size - 4, height: size - 4)
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                } else {
-                    Image(systemName: "photo.on.rectangle")
-                        .font(.system(size: size * 0.42, weight: .semibold))
-                        .foregroundColor(HKColor.textSecondary)
-                }
-            }
-            .frame(width: size, height: size)
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(Color.white.opacity(0.3), lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// 滤镜胶囊按钮（显示当前滤镜名）
-struct FilterChipButton: View {
-    @EnvironmentObject var app: AppState
-    var width: CGFloat = 78
-
-    var body: some View {
-        Button {
-            app.togglePanel(.palette)
-        } label: {
-            HStack(spacing: 3) {
-                Text(app.settings.filter == .original ? "滤镜" : app.settings.filter.name)
-                    .font(.system(size: 10.5, weight: .bold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.68)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 7, weight: .bold))
-            }
-            .foregroundColor(app.settings.filter == .original ? HKColor.textPrimary : HKColor.orange)
-            .padding(.horizontal, 8)
-            .frame(width: width, height: 26)
-            .background(Capsule().fill(Color.white.opacity(0.07)))
-            .overlay(
-                Capsule().stroke(app.settings.filter == .original ? Color.white.opacity(0.22) : HKColor.orange.opacity(0.85), lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// 模式胶囊按钮（显示当前拍摄模式）
-struct ModeChipButton: View {
-    @EnvironmentObject var app: AppState
-
-    var body: some View {
-        Button {
-            app.togglePanel(.mode)
-        } label: {
-            HStack(spacing: 4) {
-                Circle()
-                    .fill(app.settings.mode == .normal ? HKColor.textSecondary : HKColor.orange)
-                    .frame(width: 5, height: 5)
-                Text(app.settings.mode.shortTitle)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 7, weight: .bold))
-            }
-            .foregroundColor(.white)
-            .padding(.horizontal, 10)
-            .frame(height: 24)
-            .background(Capsule().fill(Color.black.opacity(0.55)))
-            .overlay(Capsule().stroke(Color.white.opacity(0.2), lineWidth: 0.8))
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// 取景器内左侧 EV 刻度尺（上下拖动调整曝光补偿）
-struct EVLadder: View {
-    @EnvironmentObject var app: AppState
-    @State private var dragStart: Double?
-
-    var body: some View {
-        VStack(spacing: 2) {
-            Text(String(format: "%+.1f", app.ev))
-                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                .foregroundColor(.white)
-                .padding(.horizontal, 4)
-                .padding(.vertical, 1)
-                .background(Capsule().fill(Color.black.opacity(0.35)))
-            Canvas { context, sz in
-                let midY = sz.height / 2.0
-                let step = sz.height / 22.0
-                var ticks = Path()
-                for i in -10...10 {
-                    let y = midY + CGFloat(i) * step
-                    let major = i % 5 == 0
-                    let len: CGFloat = major ? 13 : 6
-                    ticks.move(to: CGPoint(x: 26 - len, y: y))
-                    ticks.addLine(to: CGPoint(x: 26, y: y))
-                }
-                context.stroke(ticks, with: .color(.white.opacity(0.5)), lineWidth: 1)
-
-                var majorTicks = Path()
-                for i in stride(from: -10, through: 10, by: 5) {
-                    let y = midY + CGFloat(i) * step
-                    majorTicks.move(to: CGPoint(x: 13, y: y))
-                    majorTicks.addLine(to: CGPoint(x: 26, y: y))
-                }
-                context.stroke(majorTicks, with: .color(.white.opacity(0.85)), lineWidth: 1.2)
-
-                let ty = midY - CGFloat(max(-2.0, min(2.0, app.ev))) * 5.5 * step
-                var tri = Path()
-                tri.move(to: CGPoint(x: 29, y: ty))
-                tri.addLine(to: CGPoint(x: 36, y: ty - 4.5))
-                tri.addLine(to: CGPoint(x: 36, y: ty + 4.5))
-                tri.closeSubpath()
-                context.fill(tri, with: .color(HKColor.orange))
-            }
-            .frame(width: 38, height: 92)
-        }
-        .frame(width: 46)
-        .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 1)
-                .onChanged { value in
-                    if dragStart == nil { dragStart = app.ev }
-                    let base = dragStart ?? app.ev
-                    app.setEV(base - Double(value.translation.height) / 46.0)
-                }
-                .onEnded { _ in
-                    dragStart = nil
-                }
-        )
-        .onTapGesture {
-            app.setEV(0)
-        }
-    }
-}
-
-// MARK: - XPAN 宽幅 HUD（复刻安卓版主界面布局）
+// MARK: - XPAN 65:24 经典机身界面
+//
+// 1:1 按安卓原版 smali/Java 反编译绘制逻辑复刻（设计画布 1194×540，即安卓 2388×1080 截图的 1/2）：
+//   · Il0l.onDraw 经典分支：深灰底 #1F1F21、上下折线机身装饰、65:24 取景窗金属渐变边框 + 黑色内衬、
+//     上下 HASSELBLAD 拉丝金属刻字铭牌、底部居中「XPAN · 65:24」、右下角 H 金属圆徽
+//   · lIOl 金属镜头旋钮：左上 设置(齿轮) / 闪光灯 / 明暗主题，左下 切换相机
+//   · Ill11 / OlIO / IlIl1 / IlOOO / I0Ol / lII1：右上 XPAN 切换胶囊、LUT 胶囊、指示灯、星芒钮、
+//     滤镜片、曝光补偿、相册缩略图、右下 HDR
+//   · II110 经典快门：右中大型金属扫光快门
+//   · Il01I 焦段梯：右缘 0.6× / 1× / 3×（上下夹着快门，与安卓坐标一致）
+//   · IO00 曝光标尺：取景窗左侧竖排刻度 + 三角指针 + 0.0
 
 struct XPanHUD: View {
     @EnvironmentObject var app: AppState
-    @StateObject private var motion = MotionLevel()
     let size: CGSize
 
+    /// 与安卓截图同比例的设计画布（2388×1080 ÷ 2）
+    private let refSize = CGSize(width: 1194, height: 540)
+    /// 模拟安卓屏幕左右安全边距（设计单位）
+    private let safeX: CGFloat = 12
+
+    private var scale: CGFloat {
+        min(size.width / refSize.width, size.height / refSize.height)
+    }
+
     private var vf: CGRect {
-        let W = size.width
-        let H = size.height
-        let vfW = min(W * 0.845, max(260, (H - 88) * 65.0 / 24.0))
-        let vfH = vfW * 24.0 / 65.0
-        return CGRect(x: 14, y: (H - vfH) / 2.0 + 2, width: vfW, height: vfH)
+        let w = refSize.width - safeX * 2
+        let h = w * 24.0 / 65.0
+        return CGRect(x: safeX, y: (refSize.height - h) / 2.0, width: w, height: h)
     }
 
-    private var colX: CGFloat {
-        (vf.maxX + size.width) / 2.0
-    }
-
-    private var colW: CGFloat {
-        max(70, size.width - vf.maxX - 8)
+    /// 右侧主控制列 x（安卓 f87 = 0.943 * 可用宽度 + 左安全边距）
+    private var rightX: CGFloat {
+        (refSize.width - safeX * 2) * 0.943 + safeX
     }
 
     var body: some View {
+        let s = scale
+        let ox = (size.width - refSize.width * s) / 2.0
+        let oy = (size.height - refSize.height * s) / 2.0
         ZStack(alignment: .topLeading) {
-            // 机身底色（炭黑渐变）
-            LinearGradient(colors: [Color(hex: 0x191A1D), Color(hex: 0x121315), Color(hex: 0x16171A)],
-                           startPoint: .top, endPoint: .bottom)
+            Color(hex: 0x1F1F21)
 
-            // 取景视窗 + 角标
-            ViewfinderWindow(corner: 10, showGrid: app.settings.gridEnabled)
-                .frame(width: vf.width, height: vf.height)
-                .position(x: vf.midX, y: vf.midY)
+            ZStack(alignment: .topLeading) {
+                // 机身绘制层
+                XPanBodyCanvas(vf: vf, safeX: safeX)
+                    .frame(width: refSize.width, height: refSize.height)
 
-            FrameBrackets(rect: vf)
+                // 实时取景预览（65:24，裁切在金属边框内）
+                ViewfinderWindow(corner: 13, showGrid: app.settings.gridEnabled)
+                    .frame(width: vf.width - 2, height: vf.height - 2)
+                    .position(x: vf.midX, y: vf.midY)
 
-            // 取景器内叠层（模式胶囊 / EV 尺 / 水平仪 / 变焦 / 双重曝光提示）
-            viewfinderOverlays
+                // 左侧三个金属镜头钮：设置 / 闪光 / 主题
+                XPanLensButton(kind: .gear, size: 51.3) { app.togglePanel(.settings) }
+                    .position(x: dialX(0), y: dialY)
+                XPanLensButton(kind: .flash(on: app.settings.flashOn), size: 51.3) { app.toggleFlash() }
+                    .position(x: dialX(1), y: dialY)
+                XPanLensButton(kind: .sun(on: true), size: 51.3) { }
+                    .position(x: dialX(2), y: dialY)
+                XPanLensButton(kind: .camera, size: 51.3) { app.settings.skin = .x2d }
+                    .position(x: dialX(0), y: refSize.height - dialY)
 
-            // 顶部栏
-            topBar
+                // 右上：XPAN 切换胶囊
+                xpanPill
+                    .position(x: vf.maxX - 57.75, y: 45.9)
+                // LUT 胶囊
+                lutPill
+                    .position(x: vf.maxX - 104.5 - 11 - 38.5, y: 45.9)
+                // 指示灯
+                ledDot
+                    .position(x: vf.maxX - 104.5 - 11 - 38.5 - 38.5 - 5.5 - 11, y: 45.9)
 
-            // 右侧操控列
-            rightColumn
-
-            // 底部栏
-            bottomBar
-        }
-        .frame(width: size.width, height: size.height)
-    }
-
-    // MARK: 取景器叠层
-
-    private var viewfinderOverlays: some View {
-        ZStack(alignment: .topLeading) {
-            // 模式胶囊（顶部居中）
-            ModeChipButton()
-                .position(x: vf.midX, y: vf.minY + 21)
-
-            // EV 刻度尺（左侧）
-            EVLadder()
-                .position(x: vf.minX + 34, y: vf.midY)
-
-            // 水平仪
-            if app.settings.levelEnabled && !app.engine.usingSample {
-                LevelIndicator(motion: motion, width: min(140, vf.width * 0.24))
-                    .position(x: vf.midX, y: vf.maxY - 16)
-            }
-
-            // 变焦倍率
-            Button {
-                app.toggleZoom()
-            } label: {
-                Text(app.zoomFactor < 1.05 ? "1×" : String(format: "%.0f×", app.zoomFactor))
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
-                    .foregroundColor(app.zoomFactor > 1.05 ? HKColor.orange : .white)
-                    .frame(width: 34, height: 34)
-                    .background(Circle().fill(Color.black.opacity(0.52)))
-                    .overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .position(x: vf.maxX - 30, y: vf.maxY - 30)
-
-            // 双重曝光第一张提示
-            if app.pendingFirstExposure != nil {
-                HStack(spacing: 8) {
-                    Text("照片 1/2 · 现在拍第二张")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(.white)
-                    Button {
-                        app.cancelDoubleExposure()
-                    } label: {
-                        Text("取消")
-                            .font(.system(size: 10.5, weight: .bold))
-                            .foregroundColor(HKColor.orange)
-                    }
-                    .buttonStyle(.plain)
+                // 星芒按钮
+                Button { } label: {
+                    XPanStarButton(size: 41.25, active: false)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(Color.black.opacity(0.62)))
-                .overlay(Capsule().stroke(HKColor.orange.opacity(0.6), lineWidth: 0.8))
-                .position(x: vf.midX, y: vf.minY + 46)
+                .buttonStyle(.plain)
+                .position(x: rightX, y: 45.9)
+
+                // 右列：滤镜片 / 拨盘 / 快门 / 焦段梯 / EV 标尺 / 相册 / HDR
+                filterChip
+                    .position(x: rightX, y: 0.215 * refSize.height)
+                XPanLensButton(kind: .sliders, size: 51.3) { }
+                    .position(x: rightX, y: 0.334 * refSize.height)
+
+                // 焦段梯（被快门遮住中间，上下露出 0.6× / 3×）
+                XPanZoomLadder(selected: zoomLadderIndex)
+                    .frame(width: 77, height: 214.5)
+                    .position(x: vf.maxX - 46.75, y: refSize.height / 2.0)
+
+                // 经典金属快门
+                XPanShutter(size: 102.6) { app.shutterPressed() }
+                    .position(x: rightX, y: refSize.height / 2.0)
+
+                // EV 竖标尺
+                XPanEVRuler()
+                    .frame(width: 123.75, height: 0.55 * vf.height)
+                    .position(x: vf.minX + 0.02 * vf.width + 61.9,
+                              y: refSize.height / 2.0 - 0.35 * (0.55 * vf.height) + 0.55 * vf.height / 2.0)
+
+                // 相册缩略图
+                Button { app.togglePanel(.gallery) } label: {
+                    albumThumb
+                }
+                .buttonStyle(.plain)
+                .position(x: rightX, y: 0.8 * refSize.height)
+
+                // HDR
+                Button { app.toggleHDR() } label: {
+                    hdrPill
+                }
+                .buttonStyle(.plain)
+                .position(x: vf.maxX - 33 - 5.5, y: refSize.height - 45.9)
             }
+            .frame(width: refSize.width, height: refSize.height, alignment: .topLeading)
+            .scaleEffect(s, anchor: .topLeading)
+            .offset(x: ox, y: oy)
         }
-        .frame(width: size.width, height: size.height)
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .clipped()
     }
 
-    // MARK: 右侧操控列
-
-    private var rightColumn: some View {
-        ZStack(alignment: .topLeading) {
-            ThumbButton(size: 40)
-                .position(x: colX, y: vf.minY + 28)
-            FilterChipButton(width: min(88, colW + 4))
-                .position(x: colX, y: vf.minY + 68)
-            ShutterButton(diameter: 64, recording: app.engine.isRecordingMovie, busy: app.isBusy) {
-                app.shutterPressed()
-            }
-            .position(x: colX, y: vf.midY + 34)
-            gridButton
-                .position(x: colX, y: vf.maxY - 18)
-        }
-        .frame(width: size.width, height: size.height)
+    private var dialY: CGFloat { 0.085 * refSize.height }
+    private func dialX(_ index: Int) -> CGFloat {
+        safeX + 11.0 + 0.72 * 51.3 + CGFloat(index) * 1.3 * 51.3
     }
 
-    // MARK: 顶部栏
-
-    private var topBar: some View {
-        let W = size.width
-        let plateW: CGFloat = min(196, W * 0.25)
-        let plateCenter = W / 2.0
-        return ZStack {
-            // 顶部装饰细线
-            Rectangle()
-                .fill(Color.white.opacity(0.07))
-                .frame(width: W, height: 1)
-                .position(x: W / 2, y: 49)
-
-            CircleIconButton(system: "gearshape.fill") {
-                app.togglePanel(.settings)
-            }
-            .position(x: 26, y: 25)
-
-            CircleIconButton(system: app.settings.flashOn ? "bolt.fill" : "bolt.slash.fill", active: app.settings.flashOn) {
-                app.toggleFlash()
-            }
-            .position(x: 64, y: 25)
-
-            CircleIconButton(system: "sun.max.fill", active: app.settings.hdrEnabled) {
-                app.toggleHDR()
-            }
-            .position(x: 102, y: 25)
-
-            BrandPlate(width: plateW, height: 30)
-                .position(x: plateCenter, y: 24)
-
-            PillButton(text: "LUT", active: app.settings.filter != .original) {
-                app.togglePanel(.palette)
-            }
-            .position(x: plateCenter + plateW / 2 + 28, y: 24)
-
-            PillButton(text: "XPAN ›", orangeText: true) {
-                app.selectSkin(.x2d)
-            }
-            .position(x: plateCenter + plateW / 2 + 94, y: 24)
+    private var zoomLadderIndex: Int {
+        switch app.zoomFactor {
+        case ..<0.9: return 0
+        case ..<1.8: return 1
+        default: return 2
         }
     }
 
-    // MARK: 底部栏
+    // MARK: 右上 XPAN 胶囊（Ill11）
 
-    private var bottomBar: some View {
-        let W = size.width
-        let H = size.height
-        return ZStack {
-            Button {
-                app.openPanel(.gallery)
-            } label: {
-                Image(systemName: "photo.on.rectangle")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(HKColor.textSecondary)
-                    .frame(width: 34, height: 34)
-            }
-            .buttonStyle(.plain)
-            .position(x: 26, y: H - 26)
-
-            Text(app.aspectLabel)
-                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                .kerning(2.6)
-                .foregroundColor(HKColor.textSecondary)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 4)
-                .overlay(
-                    PlateShape().stroke(Color.white.opacity(0.14), lineWidth: 1)
-                        .frame(width: 172, height: 24)
-                )
-                .position(x: W / 2, y: H - 22)
-
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(app.engine.cameraReady ? HKColor.green : Color.white.opacity(0.25))
-                    .frame(width: 6, height: 6)
-                Text(String(format: "%.0fmm", 23.0 * app.zoomFactor))
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundColor(HKColor.textSecondary)
-            }
-            .position(x: W - 48, y: H - 24)
-        }
-    }
-
-    private var gridButton: some View {
-        Button {
-            app.settings.gridEnabled.toggle()
-            app.showToast(app.settings.gridEnabled ? "构图网格：开启" : "构图网格：关闭")
-        } label: {
+    private var xpanPill: some View {
+        Button { app.settings.skin = .x2d } label: {
             ZStack {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(app.settings.gridEnabled ? HKColor.orange.opacity(0.18) : Color.white.opacity(0.06))
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .stroke(app.settings.gridEnabled ? HKColor.orange : Color.white.opacity(0.2), lineWidth: 1)
-                Image(systemName: "grid")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(app.settings.gridEnabled ? HKColor.orange : HKColor.textSecondary)
+                Capsule(style: .continuous)
+                    .fill(Color(hex: 0x111113))
+                Capsule(style: .continuous)
+                    .stroke(Color.white.opacity(0.14), lineWidth: 1.35)
+                Text("XPAN")
+                    .font(.system(size: 16.5, weight: .bold))
+                    .italic()
+                    .tracking(2.0)
+                    .foregroundColor(HKColor.orange)
+                    .offset(x: -4.5)
+                // 右侧小箭头
+                Path { p in
+                    p.move(to: CGPoint(x: -2.5, y: -5.2))
+                    p.addLine(to: CGPoint(x: 2.7, y: 0))
+                    p.addLine(to: CGPoint(x: -2.5, y: 5.2))
+                }
+                .stroke(Color.white.opacity(0.92), style: StrokeStyle(lineWidth: 2.3, lineCap: .round, lineJoin: .round))
+                .frame(width: 10, height: 12)
+                .offset(x: 30)
             }
-            .frame(width: 30, height: 30)
+            .frame(width: 88, height: 38.5)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    // MARK: LUT 胶囊（OlIO）
+
+    private var lutPill: some View {
+        Button { app.togglePanel(.palette) } label: {
+            ZStack {
+                Capsule(style: .continuous)
+                    .fill(Color(hex: 0x111113))
+                Capsule(style: .continuous)
+                    .stroke(app.settings.filter != .original ? HKColor.orange : Color.white.opacity(0.16), lineWidth: 1.6)
+                Text("LUT")
+                    .font(.system(size: 16.5, weight: .bold))
+                    .tracking(1.6)
+                    .foregroundColor(app.settings.filter != .original ? HKColor.orange : Color.white.opacity(0.92))
+            }
+            .frame(width: 71.5, height: 38.5)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: 录制指示灯（IlIl1）
+
+    private var ledDot: some View {
+        ZStack {
+            Circle().fill(Color(hex: 0x1A1B1E))
+            Circle().stroke(Color.white.opacity(0.22), lineWidth: 1.2)
+            Circle()
+                .fill(app.settings.mode == .liveArt ? Color(hex: 0xFF3B30) : Color.white.opacity(0.55))
+                .frame(width: 9, height: 9)
+                .shadow(color: app.settings.mode == .liveArt ? Color.red.opacity(0.9) : .clear, radius: 6)
+        }
+        .frame(width: 22, height: 22)
+    }
+
+    // MARK: 滤镜片（I0Ol 经典样式）
+
+    private var filterChip: some View {
+        Button { app.togglePanel(.palette) } label: {
+            ZStack {
+                RoundedRectangle(cornerRadius: 19.25, style: .continuous)
+                    .fill(Color(hex: 0x0E0D0D))
+                RoundedRectangle(cornerRadius: 19.25, style: .continuous)
+                    .stroke(Color(hex: 0x3A3A3D), lineWidth: 1.375)
+                // 上下两条橙色釉线
+                VStack {
+                    LinearGradient(colors: [Color(hex: 0xF47C20).opacity(0), Color(hex: 0xF47C20), Color(hex: 0xF7D36A), Color(hex: 0xF47C20), Color(hex: 0xF47C20).opacity(0)],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 71.5, height: 2.4)
+                    Spacer()
+                    LinearGradient(colors: [Color(hex: 0xF47C20).opacity(0), Color(hex: 0xF47C20), Color(hex: 0xF7D36A), Color(hex: 0xF47C20), Color(hex: 0xF47C20).opacity(0)],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 71.5, height: 2.4)
+                }
+                .padding(.vertical, 9.5)
+                Text(shortFilterLabel)
+                    .font(.system(size: 13.2, weight: .bold))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .padding(.horizontal, 12)
+            }
+            .frame(width: 89.5, height: 51.3)
+            .contentShape(RoundedRectangle(cornerRadius: 19))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var shortFilterLabel: String {
+        let n = app.settings.filter.displayName
+        return n.count <= 4 ? n : String(n.prefix(4))
+    }
+
+    // MARK: 相册缩略图
+
+    private var albumThumb: some View {
+        ZStack {
+            if let thumb = app.lastPhoto {
+                Image(uiImage: thumb).resizable().aspectRatio(contentMode: .fill)
+            } else {
+                LinearGradient(colors: [Color(hex: 0x3A3C40), Color(hex: 0x1B1C1F)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                Image(systemName: "photo")
+                    .font(.system(size: 20))
+                    .foregroundColor(.white.opacity(0.45))
+            }
+        }
+        .frame(width: 62.1, height: 62.1)
+        .clipShape(Circle())
+        .overlay(Circle().stroke(Color.white.opacity(0.75), lineWidth: 2))
+        .overlay(Circle().stroke(Color.black.opacity(0.55), lineWidth: 4).padding(-2))
+        .shadow(color: .black.opacity(0.55), radius: 5, y: 2)
+    }
+
+    // MARK: HDR 胶囊（lII1 经典）
+
+    private var hdrPill: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(Color(hex: 0x111113))
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .stroke(app.settings.hdrEnabled ? HKColor.orange.opacity(0.9) : Color.white.opacity(0.25), lineWidth: 1.5)
+            HStack(spacing: 3) {
+                Text("HDR")
+                    .font(.system(size: 13.2, weight: .bold))
+                    .tracking(0.6)
+                    .foregroundColor(app.settings.hdrEnabled ? HKColor.orange : Color.white.opacity(0.72))
+                if app.settings.hdrEnabled {
+                    Text("AUTO")
+                        .font(.system(size: 6.8, weight: .bold))
+                        .foregroundColor(HKColor.orange.opacity(0.9))
+                }
+            }
+        }
+        .frame(width: 66, height: 46.8)
+        .contentShape(RoundedRectangle(cornerRadius: 11))
+    }
+}
+
+// MARK: - 机身静态绘制画布（Il0l 经典分支 1:1）
+
+private struct XPanBodyCanvas: View {
+    let vf: CGRect
+    let safeX: CGFloat
+
+    var body: some View {
+        Canvas { ctx, size in
+            let W = size.width, H = size.height
+            let cx = vf.midX
+
+            // 1) 上下机身折线（Il0l.I1）
+            let f17 = W * 0.16
+            let f18 = W * 0.03
+            let f19 = H * 0.06
+            let f20 = H * 0.085
+            let f21 = 0.095 * H
+            let startX = (f21 * 0.75) + (f21 * 1.3) + 11.0 + (f21 * 0.72) + safeX
+            let topPath = trapezoid(startX: startX, y: f20, cx: cx, halfSpan: f17, corner: f18, drop: f19, W: W, down: true)
+            let botPath = trapezoid(startX: startX, y: H - f20, cx: cx, halfSpan: f17, corner: f18, drop: f19, W: W, down: false)
+            var shadow = topPath
+            shadow.addPath(botPath)
+            ctx.stroke(shadow.applying(CGAffineTransform(translationX: 0, y: 1.65)),
+                       with: .color(Color.black.opacity(0.42)),
+                       style: StrokeStyle(lineWidth: 1.65, lineCap: .round, lineJoin: .round))
+            ctx.stroke(topPath, with: .color(Color(hex: 0x5A5A60)), style: StrokeStyle(lineWidth: 1.65, lineCap: .round, lineJoin: .round))
+            ctx.stroke(botPath, with: .color(Color(hex: 0x5A5A60)), style: StrokeStyle(lineWidth: 1.65, lineCap: .round, lineJoin: .round))
+
+            // 2) 取景窗外框：外圈金属渐变 + 黑色内衬
+            let outer = vf.insetBy(dx: -9.9, dy: -9.9)
+            let outerPath = Path(roundedRect: outer, cornerRadius: 19.25)
+            ctx.fill(outerPath, with: .linearGradient(
+                Gradient(stops: [
+                    .init(color: Color(hex: 0xB4B4BA), location: 0.0),
+                    .init(color: Color(hex: 0x555558), location: 0.35),
+                    .init(color: Color(hex: 0x2E2E31), location: 0.70),
+                    .init(color: Color(hex: 0x565659), location: 1.0)
+                ]),
+                startPoint: CGPoint(x: cx, y: outer.minY),
+                endPoint: CGPoint(x: cx, y: outer.maxY)
+            ))
+            let blackFrame = Path(roundedRect: vf.insetBy(dx: -6.875, dy: -6.875), cornerRadius: 16.5)
+            ctx.fill(blackFrame, with: .color(.black))
+
+            // 3) 取景画面区域叠一层极淡暗角保证图标可读（预览在上层独立视图）
+            ctx.fill(Path(vf), with: .radialGradient(
+                Gradient(colors: [Color.clear, Color.black.opacity(0.28)]),
+                center: CGPoint(x: vf.midX, y: vf.midY),
+                startRadius: vf.height * 0.25,
+                endRadius: vf.width * 0.62
+            ))
+
+            // 4) 上下 HASSELBLAD 拉丝铭牌
+            drawWordmarkPlate(ctx: &ctx, cx: cx, y: f20, height: H)
+            drawWordmarkPlate(ctx: &ctx, cx: cx, y: H - f20, height: H)
+
+            // 5) 底部居中场景标签（默认 XPAN · 65:24）
+            let labelSize = 0.034 * H
+            var label = ctx.resolve(Text("XPAN  ·  65:24")
+                .font(.system(size: labelSize, weight: .bold))
+                .tracking(labelSize * 0.32))
+            label.shading = .color(Color(hex: 0xA9A9B0))
+            ctx.draw(label, at: CGPoint(x: cx, y: H - f20 + labelSize * 0.35), anchor: .center)
+
+            // 6) 右下 H 金属圆徽
+            let hr = 6.19
+            let hc = CGPoint(x: W - W * 0.03, y: H - f20)
+            ctx.fill(Path(ellipseIn: CGRect(x: hc.x - hr, y: hc.y - hr, width: hr * 2, height: hr * 2)),
+                     with: .radialGradient(
+                        Gradient(colors: [Color(hex: 0xD6D6DA), Color(hex: 0x4A4A4E)]),
+                        center: CGPoint(x: hc.x - 0.3 * hr, y: hc.y - 0.3 * hr),
+                        startRadius: 0, endRadius: hr * 1.3))
+            var slash = Path()
+            let ang = 35.0 * .pi / 180.0
+            let dx = cos(ang) * hr * 0.7, dy = sin(ang) * hr * 0.7
+            slash.move(to: CGPoint(x: hc.x - dx, y: hc.y - dy))
+            slash.addLine(to: CGPoint(x: hc.x + dx, y: hc.y + dy))
+            ctx.stroke(slash, with: .color(Color(hex: 0x16161A)), style: StrokeStyle(lineWidth: hr * 0.28, lineCap: .round))
+            ctx.stroke(Path(ellipseIn: CGRect(x: hc.x - hr, y: hc.y - hr, width: hr * 2, height: hr * 2)),
+                       with: .color(Color.white.opacity(0.14)), lineWidth: 1.1)
+        }
+    }
+
+    private func trapezoid(startX: CGFloat, y: CGFloat, cx: CGFloat, halfSpan: CGFloat,
+                           corner: CGFloat, drop: CGFloat, W: CGFloat, down: Bool) -> Path {
+        let sign: CGFloat = down ? 1 : -1
+        let innerY = y + sign * drop
+        let lIn = cx - halfSpan
+        let rIn = cx + halfSpan
+        var p = Path()
+        p.move(to: CGPoint(x: startX, y: y))
+        p.addLine(to: CGPoint(x: lIn - corner, y: y))
+        p.addLine(to: CGPoint(x: lIn, y: innerY))
+        p.addLine(to: CGPoint(x: rIn, y: innerY))
+        p.addLine(to: CGPoint(x: rIn + corner, y: y))
+        p.addLine(to: CGPoint(x: W, y: y))
+        return p
+    }
+
+    private func drawWordmarkPlate(ctx: inout GraphicsContext, cx: CGFloat, y: CGFloat, height H: CGFloat) {
+        let textSize = min(0.052 * H, H * 0.06)
+        let plateW: CGFloat = 274
+        let plateH = 2.0 * textSize * 0.9
+        let rect = CGRect(x: cx - plateW / 2, y: y - plateH / 2, width: plateW, height: plateH)
+        let path = Path(roundedRect: rect, cornerRadius: 5.5)
+        ctx.fill(path, with: .linearGradient(
+            Gradient(colors: [Color(hex: 0x4A4B4E), Color(hex: 0x2A2A2D)]),
+            startPoint: CGPoint(x: cx, y: rect.minY), endPoint: CGPoint(x: cx, y: rect.maxY)))
+        // 横向拉丝
+        var line = Path()
+        var ly = rect.minY
+        while ly < rect.maxY {
+            line.move(to: CGPoint(x: rect.minX, y: ly))
+            line.addLine(to: CGPoint(x: rect.maxX, y: ly))
+            ly += 3.025
+        }
+        ctx.stroke(line, with: .color(Color.white.opacity(0.08)), lineWidth: 0.7)
+        ctx.stroke(path, with: .linearGradient(
+            Gradient(colors: [Color(hex: 0xA8A8AE), Color(hex: 0x45454A)]),
+            startPoint: CGPoint(x: cx, y: rect.minY), endPoint: CGPoint(x: cx, y: rect.maxY)), lineWidth: 1.5)
+        // 衬线粗斜体字标
+        var text = ctx.resolve(Text("HASSELBLAD")
+            .font(.custom("TimesNewRomanPS-BoldItalicMT", size: textSize))
+            .tracking(textSize * 0.28))
+        if UIFont(name: "TimesNewRomanPS-BoldItalicMT", size: textSize) == nil {
+            text = ctx.resolve(Text("HASSELBLAD")
+                .font(.system(size: textSize, weight: .heavy, design: .serif))
+                .italic()
+                .tracking(textSize * 0.28))
+        }
+        text.shading = .color(Color(hex: 0xF2F2F2))
+        ctx.draw(text, at: CGPoint(x: cx, y: y + textSize * 0.33), anchor: .center)
+    }
+}
+
+// MARK: - 金属镜头旋钮（lIOl 经典 1:1）
+
+private struct XPanLensButton: View {
+    enum Kind {
+        case gear
+        case flash(on: Bool)
+        case sun(on: Bool)
+        case camera
+        case sliders
+    }
+    let kind: Kind
+    let size: CGFloat
+    let action: () -> Void
+    @State private var pressed = false
+
+    var body: some View {
+        Button {
+            action()
+        } label: {
+            Canvas { ctx, sz in
+                let w = sz.width / 2, h = sz.height / 2
+                let R = min(sz.width, sz.height) / 2 * 0.84   // lIOl 经典外圈 0.94*R_min
+                let center = CGPoint(x: w, y: h)
+
+                // 底部投影
+                ctx.fill(Path(ellipseIn: CGRect(x: w - R, y: h - R + 2, width: R * 2, height: R * 2)),
+                         with: .color(Color.black.opacity(0.42)))
+                // 表圈渐变（复刻 56 刻度金属环）
+                let ringColors: [Color] = [0x151517, 0x4B4D52, 0x1F2023, 0x4B4D52, 0x151517].map { Color(hex: $0) }
+                ctx.fill(Path(ellipseIn: CGRect(x: w - R, y: h - R, width: R * 2, height: R * 2)),
+                         with: .conicGradient(Gradient(colors: ringColors), center: center))
+                // 56 条刻度
+                for i in 0..<56 {
+                    let a = Double(i) * 2 * .pi / 56
+                    let r0 = R * 0.885, r1 = R * 0.985
+                    var tick = Path()
+                    tick.move(to: CGPoint(x: w + r0 * cos(a), y: h + r0 * sin(a)))
+                    tick.addLine(to: CGPoint(x: w + r1 * cos(a), y: h + r1 * sin(a)))
+                    let alpha: Double = i % 2 == 0 ? 0.82 : 0.42
+                    ctx.stroke(tick, with: .color(Color.white.opacity(alpha)), lineWidth: 0.9)
+                }
+                // 外缘高光描边
+                ctx.stroke(Path(ellipseIn: CGRect(x: w - R, y: h - R, width: R * 2, height: R * 2)),
+                           with: .linearGradient(Gradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0.08)]),
+                                                 startPoint: CGPoint(x: w, y: h - R), endPoint: CGPoint(x: w, y: h + R)),
+                           lineWidth: 1.6)
+                // 内圈拉丝盘
+                let rIn = R * 0.8
+                ctx.fill(Path(ellipseIn: CGRect(x: w - rIn, y: h - rIn, width: rIn * 2, height: rIn * 2)),
+                         with: .linearGradient(Gradient(colors: [Color(hex: 0x26282C), Color(hex: 0x121316)]),
+                                               startPoint: CGPoint(x: w, y: h - rIn), endPoint: CGPoint(x: w, y: h + rIn)))
+                ctx.stroke(Path(ellipseIn: CGRect(x: w - rIn, y: h - rIn, width: rIn * 2, height: rIn * 2)),
+                           with: .color(Color.white.opacity(0.14)), lineWidth: 1.3)
+
+                // 图标
+                let iconColor = Color(hex: 0xF2F2F2)
+                let lw = max(1.8, R * 0.14)
+                let g = R * 0.88
+                switch kind {
+                case .gear:
+                    // 8 齿齿轮/光圈环
+                    var path = Path()
+                    for i in 0..<8 {
+                        let a = Double(i) * .pi / 4
+                        let outer = g * 0.46, inner = g * 0.35
+                        let a0 = a - 0.17, a1 = a + 0.17
+                        let p1 = CGPoint(x: w + inner * cos(a0), y: h + inner * sin(a0))
+                        let p2 = CGPoint(x: w + outer * cos(a0), y: h + outer * sin(a0))
+                        let p3 = CGPoint(x: w + outer * cos(a1), y: h + outer * sin(a1))
+                        let p4 = CGPoint(x: w + inner * cos(a1), y: h + inner * sin(a1))
+                        if i == 0 { path.move(to: p1) } else { path.addLine(to: p1) }
+                        path.addLine(to: p2); path.addLine(to: p3); path.addLine(to: p4)
+                    }
+                    path.closeSubpath()
+                    ctx.stroke(path, with: .color(iconColor), style: StrokeStyle(lineWidth: lw, lineJoin: .round))
+                    ctx.stroke(Path(ellipseIn: CGRect(x: w - g * 0.15, y: h - g * 0.15, width: g * 0.3, height: g * 0.3)),
+                               with: .color(iconColor), lineWidth: lw)
+                case .flash(let on):
+                    var p = Path()
+                    p.move(to: CGPoint(x: w + g * 0.1, y: h - g * 0.46))
+                    p.addLine(to: CGPoint(x: w - g * 0.2, y: h + g * 0.04))
+                    p.addLine(to: CGPoint(x: w - g * 0.02, y: h + g * 0.04))
+                    p.addLine(to: CGPoint(x: w - g * 0.1, y: h + g * 0.46))
+                    p.addLine(to: CGPoint(x: w + g * 0.2, y: h - g * 0.06))
+                    p.addLine(to: CGPoint(x: w + g * 0.02, y: h - g * 0.06))
+                    p.closeSubpath()
+                    let col: Color = on ? HKColor.orange : iconColor
+                    if on { ctx.fill(p, with: .color(col)) }
+                    ctx.stroke(p, with: .color(col), style: StrokeStyle(lineWidth: lw, lineJoin: .round))
+                case .sun(let on):
+                    // 明亮 / 暗色主题（原版为明暗切换；经典暗色下画亮度图标）
+                    ctx.stroke(Path(ellipseIn: CGRect(x: w - g * 0.2, y: h - g * 0.2, width: g * 0.4, height: g * 0.4)),
+                               with: .color(on ? iconColor : iconColor.opacity(0.7)), lineWidth: lw * 0.8)
+                    for i in 0..<8 {
+                        let a = Double(i) * .pi / 4
+                        var ray = Path()
+                        ray.move(to: CGPoint(x: w + g * 0.34 * cos(a), y: h + g * 0.34 * sin(a)))
+                        ray.addLine(to: CGPoint(x: w + g * 0.5 * cos(a), y: h + g * 0.5 * sin(a)))
+                        ctx.stroke(ray, with: .color(iconColor.opacity(0.8)), style: StrokeStyle(lineWidth: lw * 0.7, lineCap: .round))
+                    }
+                case .camera:
+                    let rect = CGRect(x: w - g * 0.46, y: h - g * 0.28, width: g * 0.92, height: g * 0.64)
+                    ctx.stroke(Path(roundedRect: rect, cornerRadius: g * 0.1), with: .color(iconColor), lineWidth: lw * 0.75)
+                    var hump = Path()
+                    hump.move(to: CGPoint(x: w - g * 0.24, y: rect.minY))
+                    hump.addLine(to: CGPoint(x: w - g * 0.14, y: rect.minY - g * 0.13))
+                    hump.addLine(to: CGPoint(x: w + g * 0.14, y: rect.minY - g * 0.13))
+                    hump.addLine(to: CGPoint(x: w + g * 0.24, y: rect.minY))
+                    ctx.stroke(hump, with: .color(iconColor), style: StrokeStyle(lineWidth: lw * 0.75, lineJoin: .round))
+                    ctx.stroke(Path(ellipseIn: CGRect(x: w - g * 0.17, y: rect.midY - g * 0.17, width: g * 0.34, height: g * 0.34)),
+                               with: .color(iconColor), lineWidth: lw * 0.75)
+                case .sliders:
+                    for i in -1...1 {
+                        let y = h + CGFloat(i) * g * 0.27
+                        var line = Path()
+                        line.move(to: CGPoint(x: w - g * 0.42, y: y))
+                        line.addLine(to: CGPoint(x: w + g * 0.42, y: y))
+                        ctx.stroke(line, with: .color(iconColor), style: StrokeStyle(lineWidth: lw * 0.7, lineCap: .round))
+                        let kx = w + g * 0.22 * CGFloat([ -0.6, 0.1, 0.7 ][i + 1])
+                        ctx.fill(Path(ellipseIn: CGRect(x: kx - g * 0.085, y: y - g * 0.085, width: g * 0.17, height: g * 0.17)),
+                                 with: .color(iconColor))
+                    }
+                }
+            }
+            .frame(width: size, height: size)
+            .scaleEffect(pressed ? 0.94 : 1.0)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in pressed = true }.onEnded { _ in pressed = false })
+    }
+}
+
+// MARK: - 星芒按钮（IlOOO）
+
+private struct XPanStarButton: View {
+    let size: CGFloat
+    let active: Bool
+
+    var body: some View {
+        Canvas { ctx, sz in
+            let w = sz.width / 2, h = sz.height / 2
+            let R = min(sz.width, sz.height) / 2 - 1
+            let col: Color = active ? HKColor.orange : Color.white.opacity(0.55)
+            ctx.stroke(Path(ellipseIn: CGRect(x: w - R, y: h - R, width: R * 2, height: R * 2)),
+                       with: .color(col), lineWidth: 1.6)
+            let r2 = R * 0.56
+            ctx.stroke(Path(ellipseIn: CGRect(x: w - r2, y: h - r2, width: r2 * 2, height: r2 * 2)),
+                       with: .color(col.opacity(0.85)), lineWidth: 1.6)
+            let inner = r2 * 0.42
+            for i in 0..<6 {
+                let a = Double(i) * .pi / 3 - .pi / 2
+                var ray = Path()
+                ray.move(to: CGPoint(x: w + inner * cos(a), y: h + inner * sin(a)))
+                ray.addLine(to: CGPoint(x: w + r2 * cos(a), y: h + r2 * sin(a)))
+                ctx.stroke(ray, with: .color(col), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+// MARK: - 经典金属快门（II110 classic）
+
+private struct XPanShutter: View {
+    let size: CGFloat
+    let action: () -> Void
+    @State private var pressed = false
+
+    var body: some View {
+        Button { action() } label: {
+            Canvas { ctx, sz in
+                let w = sz.width / 2, h = sz.height / 2
+                let R = min(sz.width, sz.height) / 2 * 0.9
+                let rect = CGRect(x: w - R, y: h - R, width: R * 2, height: R * 2)
+                // 投影
+                ctx.fill(Path(ellipseIn: rect.offsetBy(dx: 0, dy: R * 0.06)), with: .color(Color.black.opacity(0.5)))
+                // 扫光金属表圈
+                let sweep: [Color] = [0x1E1E1F, 0x56585C, 0x19191B, 0x44464A, 0x1E1E1F].map { Color(hex: $0) }
+                ctx.fill(Path(ellipseIn: rect), with: .conicGradient(Gradient(colors: sweep), center: CGPoint(x: w, y: h)))
+                // 内凹金属环
+                let r2 = R * 0.86
+                ctx.fill(Path(ellipseIn: CGRect(x: w - r2, y: h - r2, width: r2 * 2, height: r2 * 2)), with: .color(Color(hex: 0x17181A)))
+                // 半球玻璃高光
+                let r3 = R * 0.8
+                ctx.fill(Path(ellipseIn: CGRect(x: w - r3, y: h - r3, width: r3 * 2, height: r3 * 2)),
+                         with: .radialGradient(
+                            Gradient(colors: [Color(hex: 0xD9DCE2), Color(hex: 0x6E7279), Color(hex: 0x303236)]),
+                            center: CGPoint(x: w - r3 * 0.28, y: h - r3 * 0.3),
+                            startRadius: 1, endRadius: r3 * 1.5))
+                ctx.stroke(Path(ellipseIn: CGRect(x: w - r3, y: h - r3, width: r3 * 2, height: r3 * 2)),
+                           with: .color(Color.white.opacity(0.28)), lineWidth: 1.2)
+            }
+            .frame(width: size, height: size)
+            .scaleEffect(pressed ? 0.88 : 1.0)
+            .animation(.spring(response: 0.26, dampingFraction: 0.55), value: pressed)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in pressed = true }.onEnded { _ in pressed = false })
+    }
+}
+
+// MARK: - 右缘焦段梯（Il01I）
+
+private struct XPanZoomLadder: View {
+    let selected: Int
+    private let labels = ["0.6×", "1×", "3×"]
+
+    var body: some View {
+        Canvas { ctx, sz in
+            let count = labels.count
+            let hItem = sz.height / CGFloat(count)
+            let cx = sz.width / 2
+            for i in 0..<count {
+                let y = (CGFloat(i) + 0.5) * hItem
+                let isSel = i == selected
+                if isSel {
+                    ctx.fill(Path(ellipseIn: CGRect(x: cx - 27.5, y: y - 27.5, width: 55, height: 55)),
+                             with: .color(Color.black.opacity(0.62)))
+                }
+                var text = ctx.resolve(Text(labels[i])
+                    .font(.system(size: isSel ? 22 : 20.6, weight: isSel ? .bold : .regular)))
+                text.shading = .color(isSel ? HKColor.orange : Color.white.opacity(0.92))
+                ctx.draw(text, at: CGPoint(x: cx, y: y), anchor: .center)
+            }
+        }
+    }
+}
+
+// MARK: - 左侧 EV 标尺（IO00）
+
+private struct XPanEVRuler: View {
+    var body: some View {
+        Canvas { ctx, sz in
+            let pad: CGFloat = 11
+            let x0: CGFloat = 0
+            let top = pad, bottom = sz.height - pad
+            let steps = 12
+            for i in 0...steps {
+                let t = CGFloat(i) / CGFloat(steps)
+                let y = bottom - t * (bottom - top)
+                let major = i % 3 == 0
+                let len: CGFloat = major ? 19.25 : 6.9
+                var tick = Path()
+                tick.move(to: CGPoint(x: x0 + 5.5, y: y))
+                tick.addLine(to: CGPoint(x: x0 + 5.5 + len, y: y))
+                ctx.stroke(tick, with: .color(Color.white.opacity(0.95)), style: StrokeStyle(lineWidth: 1.9, lineCap: .round))
+            }
+            // 三角指针（0 位）
+            let py = (top + bottom) / 2
+            var tri = Path()
+            tri.move(to: CGPoint(x: x0 + 30, y: py))
+            tri.addLine(to: CGPoint(x: x0 + 44, y: py - 8.2))
+            tri.addLine(to: CGPoint(x: x0 + 44, y: py + 8.2))
+            tri.closeSubpath()
+            ctx.fill(tri, with: .color(.white))
+            var text = ctx.resolve(Text("0.0").font(.system(size: 19, weight: .semibold)))
+            text.shading = .color(.white)
+            ctx.draw(text, at: CGPoint(x: x0 + 52, y: py + 1), anchor: .leading)
+        }
     }
 }
