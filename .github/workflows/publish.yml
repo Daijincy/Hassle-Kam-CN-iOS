@@ -29,15 +29,17 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Check artifact
         run: ls -la dist
-      - name: Publish to v1.1.6
+      - name: Publish to v1.1.7
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.6
-          name: Hassle Kam CN iOS v1.1.6
+          tag_name: v1.1.7
+          name: Hassle Kam CN iOS v1.1.7
           files: dist/*.ipa
           append_body: true
           body: |
-            ## v1.1.6（2026-12-23）
-            - 屏内底部读数整体上移：P / EV 读数 / f/光圈 / 快门 / [1731] 不再被机身下框裁切
-            - 视觉与握柄布局保持 v1.1.5，无其他界面改动
-            - 重新打包并发布未签名 IPA
+            ## v1.1.7（2026-12-24）
+            - 开机动画改为安卓原版 IlOO0 自绘 X2D II 动画（5.6 秒：快门叶片发光 → HASSELBLAD 字标展开 → 黑幕淡出）；APK 内两个 mp4 仅保留在使用指南作演示
+            - 修复黑白滤镜强度滑块无效；修复多帧 HDR 合成 alpha 权重异常导致画面被压暗
+            - 屏内 ISO / f 光圈 / 快门读数接入相机实时曝光（独立通道约 2.5Hz 刷新）
+            - 示例画面改用 X2D 素材；后台自动停相机会话、回前台恢复；相机输出不可用时给出错误提示而不崩溃
+            - 使用指南新增“重播 X2D II 开机动画”，并修正过时的按钮说明
