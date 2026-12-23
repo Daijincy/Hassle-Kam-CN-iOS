@@ -301,8 +301,8 @@ struct X2DHUD: View {
                 }
                 MirroredLeatherView(imageName: "x2d_leather", tileSize: CGSize(width: 225, height: 117))
                     .frame(width: w, height: h)
-                    // 安卓 IlO0I：ColorMatrix(0.66, 0.76, 0.56) 压暗皮革，使纹理不过曝
-                    .colorMultiply(Color(red: 0.66, green: 0.76, blue: 0.56))
+                    // 安卓 IlO0I：仅 x2d_green 绿色限定版启用 ColorMatrix(0.66, 0.76, 0.56)，默认保持中性灰度
+                    .colorMultiply(app.settings.bodyGreen ? Color(red: 0.66, green: 0.76, blue: 0.56) : Color.white)
                 // 安卓：顶部 24dp 黑 0.40 渐隐、左侧 18dp 黑 0.33 渐隐（0x66000000 / 0x55000000）
                 LinearGradient(colors: [Color.black.opacity(0.40), Color.clear],
                                startPoint: .top, endPoint: .bottom)
@@ -672,9 +672,9 @@ private struct X2DGripControls: View {
                         .fill(Color(hex: 0x161517))
                         .frame(width: 0.62 * (38 * k - 6 * dp), height: 0.62 * (38 * k - 6 * dp))
                     Circle()
-                        .fill(app.settings.mode == .liveArt ? Color(hex: 0xFF3B30) : Color(hex: 0xFF3B30))
+                        .fill(app.settings.mode == .liveArt ? Color(hex: 0xFF3B30) : Color(hex: 0x9A1B1B))
                         .frame(width: 0.30 * (38 * k - 6 * dp), height: 0.30 * (38 * k - 6 * dp))
-                        .shadow(color: Color(hex: 0xFF3B30).opacity(0.55), radius: 1.5)
+                        .shadow(color: (app.settings.mode == .liveArt ? Color(hex: 0xFF3B30) : Color(hex: 0x9A1B1B)).opacity(0.55), radius: 1.5)
                     Circle()
                         .fill(Color.white.opacity(0.10))
                         .frame(width: 0.08 * (38 * k - 6 * dp), height: 0.08 * (38 * k - 6 * dp))
@@ -800,9 +800,9 @@ private struct X2DGripControls: View {
                         endPoint: CGPoint(x: rect.maxX, y: rect.midY)))
                     tickCtx.fill(Path(rect), with: .linearGradient(
                         Gradient(stops: [
-                            .init(color: Color.white.opacity(0.95), location: 0.0),
-                            .init(color: Color.black.opacity(0.15), location: 0.5),
-                            .init(color: Color.white.opacity(0.95), location: 1.0)
+                            .init(color: Color.clear, location: 0.0),
+                            .init(color: Color.black.opacity(0.153), location: 0.5),
+                            .init(color: Color.clear, location: 1.0)
                         ]),
                         startPoint: CGPoint(x: rect.minX + rect.width * 0.30, y: rect.midY),
                         endPoint: CGPoint(x: rect.minX + rect.width * 0.48, y: rect.midY)))
