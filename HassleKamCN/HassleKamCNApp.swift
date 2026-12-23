@@ -17,6 +17,7 @@ struct HassleKamCNApp: App {
 
 struct RootView: View {
     @EnvironmentObject var app: AppState
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         GeometryReader { geo in
@@ -87,6 +88,17 @@ struct RootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             app.refreshOrientation()
+        }
+        .onChange(of: scenePhase) { phase in
+            switch phase {
+            case .background:
+                app.engine.stop()
+            case .active:
+                app.engine.resume()
+                app.refreshOrientation()
+            default:
+                break
+            }
         }
     }
 }

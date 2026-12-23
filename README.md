@@ -15,15 +15,15 @@
 
 | 安卓版 | iOS 版实现 |
 | --- | --- |
-| XPAN 宽幅主界面（65:24 横屏 HUD、梯形 HASSELBLAD 铭牌、LUT / XPAN 胶囊、机械白快门、EV 刻度、水平仪） | `XPanHUD.swift` 按原版比例复刻 |
+| XPAN 宽幅主界面 | iOS 版已按需求移除 XPAN，仅保留 X2D II 机身界面 |
 | Hasselblad X2D II 机身皮肤界面（实拍 1:1：银灰机身 + 黑色屏幕框 + 底部 HASSELBLAD 条 + 右侧皮革握柄、LUT / 横向 EV 刻度条 / 光圈钮 / 普通模式胶囊 / 77·52·26 焦段圆钮 / 红点录像键 / 金色 H 快门 / 原版压印） | `X2DHUD.swift` 按安卓 2388×1080 截图等比复刻，使用 APK 原版 `x2d_leather / x2d_shutter / x2d_engrave` 素材 |
-| 安卓原版开机 / 演示动画（`intro_luna_fr.mp4`、`intro_starburst.mp4`） | APK `res/raw` 原样搬运：首次启动自动播放，使用指南中也可随时回看 |
+| 安卓原版开机动画（`o/IlOO0` 自绘 5.6 秒快门叶片 + HASSELBLAD 字标展开）<br>及演示视频（`intro_luna_fr.mp4`、`intro_starburst.mp4`） | 开机动画由 `X2DBootView.swift` 按反编译 onDraw 数学逐帧复刻，首次/冷启动播放一次，使用指南可重播；两个 mp4 仅在使用指南作为演示播放 |
 | 安卓原版字体与音效（`xpan_mech.ttf`、`shutter_classic.wav`、`shutter_mech_hq.wav` 等 13 个 WAV） | 原样打包进 App，HUD 数字使用 XPANMech-Medium，快门播放原版 WAV |
 | 8 种拍摄模式：普通 / LUNA 高质量 / LUNA 高质量 RAW / LUNA UP / LUNA 夜景 ART / LUNA 动态照片 / 双重曝光 / 快速拍摄 | AVFoundation 拍照、多帧曝光合成（HDR Merge）、ProRAW（设备支持时）、Lanczos 超分、夜景降噪提亮、3 秒短片录制、滤色双重曝光 |
 | LUNA.4I · AI 色彩 + 19 款胶片滤镜（哈苏电影、徕卡 M9、XPAN 正片、CineStill 800T、Ektar 100、Tri-X 400、Velvia 50、Portra 400、富士胶片…） | `FilmFilter` 19 套 CoreImage 配方（曝光/色温/高光阴影/自然饱和度/对比度/颗粒/暗角/褪色/柔光），实时取景预览 + 成片套用 |
 | 调色面板（色彩风格 2D pad、滤镜强度 100% 滑杆） | `PalettePanel`，另附对比度 / 饱和度 / 颗粒微调 |
 | 相框与水印：经典、画廊、参数栏、标志+机型名、仅标志、照片底色、luna 系列、圣诞飘雪 | `ImagePipeline.composeFrame` 全部本地离屏绘制 |
-| 顶部 ⚙ / ⚡ / ☀(HDR)、LUT、XPAN 切换；右侧缩略图、滤镜胶囊、快门 | 一一对应；X2D 界面用机身按键 + 橙色快门 |
+| 机身按键：左侧闪光灯 / HDR，屏内曝光尺与滑轨，握柄 LUT / 模式 / 焦段 / 红点录像 / 金色 H 快门 | 一一对应 X2D II 机身布局，不使用 XPAN 控件 |
 | 中文词条（“拍摄模式/夜景 ART/双重曝光/水印文字/相框样式…”） | 全部沿用汉化版译名，原版漏翻的 “Phơi sáng kép / Chụp nhanh” 补齐为“双重曝光 / 快速拍摄” |
 
 ### 操作速览
@@ -31,9 +31,8 @@
 - **点按取景画面**：对焦 + 自动曝光（橙色对焦框）
 - **双指捏合**：1×–8× 变焦；点按倍率圆钮可 1× / 2× 快速切换
 - **取景器左侧刻度上下拖动**：曝光补偿 EV（-2.0 ~ +2.0），单击归零
-- **顶部**：⚙ 设置 · ⚡ 闪光灯 · ☀ LUNA.HDR · 梯形铭牌 · `LUT` 调色 · `XPAN ›` 切到 X2D 机身
 - **右侧列**：缩略图（相册）· 滤镜胶囊 · 白色快门 · 网格开关
-- **X2D 界面**：左侧竖排亮度 / 闪光灯 / HDR；屏内右侧竖向曝光尺与底部横滑轨均可拖动调 EV；握柄顶部 EV 刻度条可左右拖动；LUT / 光圈钮 / 「普通」模式胶囊 / 26·52·77 焦段圆钮（1×/2×/3×）/ 红点录像键（切 LUNA 动态照片）/ 金色 H 快门；机身竖排「X2D II」切回 XPAN；机身「三环」开 LUT、滑块开设置、缩略图开相册
+- **X2D 界面**：左侧竖排亮度 / 闪光灯 / HDR；屏内右侧竖向曝光尺与底部横滑轨均可拖动调 EV；握柄顶部 EV 刻度条可左右拖动；LUT / 光圈钮 / 「普通」模式胶囊 / 26·52·77 焦段圆钮（1×/2×/3×）/ 红点录像键（切 LUNA 动态照片）/ 金色 H 快门；机身竖排「X2D II」切经典黑/苔绿机身；机身「三环」开 LUT、滑块开设置、缩略图开相册
 - **双重曝光**：第一张拍完后半透明叠加在取景画面上，再按快门自动滤色合成
 - **多帧模式**：拍摄过程中再次点击快门可提前结束并合成已捕获帧
 - **定时器**：设置中可选 关闭 / 3 秒 / 10 秒
@@ -75,7 +74,7 @@ HassleKamCN/
   PhotoLibrary.swift     PHPhotoLibrary 保存到「Hassle Kam CN」相簿 + 应用内相册
   AppState.swift         拍摄流程编排（定时、多帧进度、取消、提示、成片保存）
   Theme.swift            配色、铭牌、角标、对焦框、Toast、水平仪（CoreMotion）
-  XPanHUD.swift          XPAN 宽幅主界面
+  X2DBootView.swift      X2D II 原版自绘开机动画（5.6 秒）
   X2DHUD.swift           X2D II 机身皮肤界面
   Panels.swift           模式 / 调色 / 设置 / 相册 / 使用指南 / 欢迎页
 scripts/

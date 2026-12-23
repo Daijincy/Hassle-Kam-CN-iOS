@@ -795,7 +795,7 @@ struct GuidePanel: View {
                         guideLine("点按取景画面：对焦并自动曝光")
                         guideLine("双指捏合：1×–8× 变焦；点按取景器底部倍率可快速切 1× / 2×")
                         guideLine("在取景器左侧刻度上下拖动：调整曝光补偿 EV（-2.0 ~ +2.0）")
-                        guideLine("顶部 ⚙ 设置；⚡ 闪光灯；☀ 开关 LUNA.HDR")
+                        guideLine("左侧 ⚡ 闪光灯与 HDR 胶囊可开关；右侧滑块或光圈花钮打开设置")
                         guideLine("X2D II 机身左上方光圈钮打开设置，可切换 4:3 / 16:9 画幅")
                         guideLine("右上角滤镜胶囊或 LUT 打开调色面板；「LUT」支持 19 款滤镜与强度调节")
                         guideLine("双重曝光：拍第一张后画面半透明叠加，再拍第二张自动“滤色”合成")
@@ -803,7 +803,44 @@ struct GuidePanel: View {
                         guideLine("多帧模式拍摄中再次点击快门可提前结束并合成已有帧")
                     }
 
-                    Text("原版演示动画（APK 原样搬运）")
+                    Text("X2D II 开机动画（安卓原版 IlOO0 逐帧复刻 · 5.6 秒）")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .kerning(1.2)
+                        .foregroundColor(HKColor.orange)
+                    Button {
+                        app.replayX2DBoot()
+                    } label: {
+                        HStack(spacing: 10) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(Color.white.opacity(0.06))
+                                Image(systemName: "power")
+                                    .font(.system(size: 20))
+                                    .foregroundColor(HKColor.orange)
+                            }
+                            .frame(width: 48, height: 34)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("重播 X2D II 开机动画")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(HKColor.textPrimary)
+                                Text("快门叶片发光 + HASSELBLAD 字标展开 + 黑幕淡出")
+                                    .font(.system(size: 9.5))
+                                    .foregroundColor(HKColor.textSecondary)
+                                    .lineLimit(2)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundColor(HKColor.orange)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.045)))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(HKColor.orange.opacity(0.35), lineWidth: 0.8))
+                    }
+                    .buttonStyle(.plain)
+
+                    Text("原版演示动画（APK 原样搬运 · 非开机动画）")
                         .font(.system(size: 10.5, weight: .bold))
                         .kerning(1.2)
                         .foregroundColor(HKColor.orange)

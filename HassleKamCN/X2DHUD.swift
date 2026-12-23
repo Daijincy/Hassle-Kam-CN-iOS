@@ -34,6 +34,13 @@ struct X2DHUD: View {
                 leftRail
                 cameraBody
                 grip
+
+                // 安卓原版 X2D II 开机动画：挂在取景框位置（579.7×434.8），圆角 6
+                if app.showX2DBoot {
+                    X2DBootOverlay { app.finishX2DBoot() }
+                        .frame(width: 579.7, height: 434.8)
+                        .offset(x: 74.8, y: 32.0)
+                }
             }
             .frame(width: refSize.width, height: refSize.height, alignment: .topLeading)
             .scaleEffect(s, anchor: .topLeading)
@@ -336,22 +343,11 @@ private struct X2DScreenOverlay: View {
     private var vh: CGFloat { size.height }
 
     private var batteryLevel: CGFloat {
-        UIDevice.current.isBatteryMonitoringEnabled = true
         let lvl = CGFloat(UIDevice.current.batteryLevel)
         return lvl < 0 ? 0.78 : max(0.05, min(1.0, lvl))
     }
 
-    private var isoText: String {
-        String(format: "ISO %.0f", app.engine.currentISO)
-    }
-
-    private var shutterText: String {
-        app.engine.currentShutterText
-    }
-
-    private var apertureText: String {
-        String(format: "f/%.1f", app.engine.currentAperture)
-    }
+    
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -393,10 +389,8 @@ private struct X2DScreenOverlay: View {
                 .frame(width: 30, height: 15)
                 .position(x: vw - 26, y: 18)
 
-            // 右上：ISO
-            Text(isoText)
-                .font(.custom("XPANMech-Medium", size: 15))
-                .foregroundColor(.white.opacity(0.95))
+            // 右上：ISO（读取相机实时曝光，独立刷新，不重算整个 HUD）
+            LiveISOText(feed: app.engine.exposure)
                 .frame(width: 96, alignment: .trailing)
                 .position(x: vw - 52, y: 54)
 
@@ -435,14 +429,10 @@ private struct X2DScreenOverlay: View {
                 .frame(width: 230, height: 58)
                 .position(x: 246, y: 352)
 
-            Text(apertureText)
-                .font(.custom("XPANMech-Medium", size: 13))
-                .foregroundColor(.white.opacity(0.92))
+            LiveApertureText(feed: app.engine.exposure)
                 .position(x: 222, y: 370)
 
-            Text(shutterText)
-                .font(.custom("XPANMech-Medium", size: 13))
-                .foregroundColor(.white.opacity(0.92))
+            LiveShutterText(feed: app.engine.exposure)
                 .position(x: 330, y: 370)
 
             // 右下：LUNA.FR 橙色胶囊
@@ -467,6 +457,38 @@ private struct X2DScreenOverlay: View {
                 .position(x: vw - 54, y: 384)
         }
         .frame(width: vw, height: vh, alignment: .topLeading)
+    }
+}
+
+// MARK: - 屏内实时曝光读数（只刷新文字本身）
+
+private struct LiveISOText: View {
+    @ObservedObject var feed: ExposureFeed
+    var body: some View {
+        Text(String(format: "ISO %.0f", feed.iso))
+            .font(.custom("XPANMech-Medium", size: 15))
+            .foregroundColor(.white.opacity(0.95))
+            .monospacedDigit()
+    }
+}
+
+private struct LiveApertureText: View {
+    @ObservedObject var feed: ExposureFeed
+    var body: some View {
+        Text(String(format: "f/%.1f", feed.aperture))
+            .font(.custom("XPANMech-Medium", size: 13))
+            .foregroundColor(.white.opacity(0.92))
+            .monospacedDigit()
+    }
+}
+
+private struct LiveShutterText: View {
+    @ObservedObject var feed: ExposureFeed
+    var body: some View {
+        Text(feed.shutterText)
+            .font(.custom("XPANMech-Medium", size: 13))
+            .foregroundColor(.white.opacity(0.92))
+            .monospacedDigit()
     }
 }
 
