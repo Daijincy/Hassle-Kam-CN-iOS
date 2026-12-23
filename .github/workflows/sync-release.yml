@@ -20,10 +20,10 @@ jobs:
         run: |
           set -e
           ok=0
-          for u in https://aka.doubaocdn.com/s/Op3ZcVEP39 https://filebin.net/hkcniosboot/src16.zip; do
+          for u in https://aka.doubaocdn.com/s/MIQajWjRSE; do
             echo "try $u"
             if curl -fL --connect-timeout 20 --max-time 90 --retry 2 --retry-delay 2 -o /tmp/src.zip "$u"; then
-              if echo "f0da732506688d776fe5eed02418f177  /tmp/src.zip" | md5sum -c -; then ok=1; break; fi
+              if echo "dddf1be518a132d450cf7446ff0d264c  /tmp/src.zip" | md5sum -c -; then ok=1; break; fi
             fi
           done
           test "$ok" = 1
@@ -35,7 +35,7 @@ jobs:
           git config user.email "daijincy@users.noreply.github.com"
           rsync -a --delete --exclude=.git --exclude=.github --exclude=zip --exclude=diag /tmp/src/ ./
           git add -A
-          git commit -m "feat(x2d): 移除XPAN并1:1重写X2D握柄控件 v1.1.3 [skip ci]" || echo "no changes"
+          git commit -m "fix(preview): 模拟器默认77mm选中态，同步 v1.1.3 源码 [skip ci]" || echo "no changes"
           git tag -f v1.1.3
           git push origin main
           git push -f origin refs/tags/v1.1.3
@@ -46,12 +46,12 @@ jobs:
           git checkout -B preview origin/preview
           rsync -a --delete --exclude=.git --exclude=.github --exclude=docs --exclude=zip /tmp/src/ ./
           git add -A
-          git commit -m "chore(sync): v1.1.3 preview source [skip ci]" || echo "no changes"
+          git commit -m "chore(sync): v1.1.3 preview source 2 [skip ci]" || echo "no changes"
           git push -f origin preview
       - name: Dispatch build and preview workflows
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          sleep 2
+          sleep 3
           curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" https://api.github.com/repos/Daijincy/Hassle-Kam-CN-iOS/actions/workflows/build.yml/dispatches -d '{"ref":"main"}'
           curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" https://api.github.com/repos/Daijincy/Hassle-Kam-CN-iOS/actions/workflows/preview.yml/dispatches -d '{"ref":"preview"}'
