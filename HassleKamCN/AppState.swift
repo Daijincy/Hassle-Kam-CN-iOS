@@ -64,6 +64,8 @@ final class AppState: ObservableObject {
         // 仅 iOS 模拟器（GitHub Actions 截图预览用）：通过环境变量强制打开某个面板 / 滤镜，
         // 方便自动截取各界面；真机 Release 构建中此段不参与编译，不影响功能。
         let previewEnv = ProcessInfo.processInfo.environment
+        // 预览截图默认 77mm（3×）选中态，与安卓实拍一致；可用环境变量覆盖
+        zoomFactor = 3.0
         if let raw = previewEnv["HK_PREVIEW_PANEL"], let p = ActivePanel(rawValue: raw) {
             panel = p
         }
