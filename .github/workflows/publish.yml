@@ -29,17 +29,15 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Check artifact
         run: ls -la dist
-      - name: Publish to v1.1.5
+      - name: Publish to v1.1.6
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.5
-          name: Hassle Kam CN iOS v1.1.5
+          tag_name: v1.1.6
+          name: Hassle Kam CN iOS v1.1.6
           files: dist/*.ipa
           append_body: true
           body: |
-            ## v1.1.5（2026-12-23）
-            - 修复 EV 刻度条镜面高光渐变，不再整条泛白；两端暗角与 30%~48% 暗带按安卓 IlO00 正确绘制
-            - 皮革贴图仅在绿色限定版（x2d_green）才应用 ColorMatrix，默认恢复中性灰黑皮革
-            - 红点录像键常态颜色改为安卓原版 0xFF9A1B1B，录制时才变为 0xFFFF3B30
-            - X2D 握柄尺寸/控件位置、焦段 sizeScale、快门 0.92 内缩、全屏 ignoresSafeArea 等 v1.1.4 改动全部保留
-            - 发布流程改为由同步工作流在构建成功后显式发布，避免旧提交产物覆盖 Release
+            ## v1.1.6（2026-12-23）
+            - 屏内底部读数整体上移：P / EV 读数 / f/光圈 / 快门 / [1731] 不再被机身下框裁切
+            - 视觉与握柄布局保持 v1.1.5，无其他界面改动
+            - 重新打包并发布未签名 IPA
