@@ -288,9 +288,9 @@ struct X2DHUD: View {
     private var grip: some View {
         // 安卓 II01 X2D 握柄：x=647+fOl(20)=661...978 网格、y=31...448 网格
         // → 画布 x 753.2...1170.2、y 21.3...516.7（417.0×495.4，圆角 26 网格=30.9）
-        let w: CGFloat = 417.0
-        let h: CGFloat = 495.4
-        let radius: CGFloat = 30.9
+        let w: CGFloat = 427.5
+        let h: CGFloat = 496.5
+        let radius: CGFloat = 31.0
         return ZStack(alignment: .topLeading) {
             // 皮革底：原版 x2d_leather 500×260，BitmapShader(MIRROR) scale 0.9 → 平铺 225×117
             ZStack {
@@ -301,22 +301,17 @@ struct X2DHUD: View {
                 }
                 MirroredLeatherView(imageName: "x2d_leather", tileSize: CGSize(width: 225, height: 117))
                     .frame(width: w, height: h)
-                // 安卓：顶部 24dp 白 0.10 渐隐、左侧 18dp 白 0.055 渐隐
-                LinearGradient(colors: [Color.white.opacity(0.10), Color.clear],
+                    // 安卓 IlO0I：ColorMatrix(0.66, 0.76, 0.56) 压暗皮革，使纹理不过曝
+                    .colorMultiply(Color(red: 0.66, green: 0.76, blue: 0.56))
+                // 安卓：顶部 24dp 黑 0.40 渐隐、左侧 18dp 黑 0.33 渐隐（0x66000000 / 0x55000000）
+                LinearGradient(colors: [Color.black.opacity(0.40), Color.clear],
                                startPoint: .top, endPoint: .bottom)
                     .frame(height: 24 * 1.375)
                     .frame(maxHeight: .infinity, alignment: .top)
-                LinearGradient(colors: [Color.white.opacity(0.055), Color.clear],
+                LinearGradient(colors: [Color.black.opacity(0.333), Color.clear],
                                startPoint: .leading, endPoint: .trailing)
                     .frame(width: 18 * 1.375)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                // 轻微受光/压暗，保持贴图中心亮带
-                RadialGradient(colors: [Color.white.opacity(0.075), Color.clear],
-                               center: UnitPoint(x: 0.53, y: 0.28),
-                               startRadius: 8, endRadius: 215)
-                    .blendMode(.screen)
-                LinearGradient(colors: [Color.clear, Color.black.opacity(0.14)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .stroke(gripStroke, lineWidth: 1.1)
             }
@@ -326,7 +321,7 @@ struct X2DHUD: View {
             X2DGripControls()
         }
         .frame(width: w, height: h)
-        .position(x: 753.2 + w / 2, y: 21.3 + h / 2)
+        .position(x: 755.0 + w / 2, y: 23.0 + h / 2)
         .shadow(color: .black.opacity(0.50), radius: 12, x: 3, y: 7)
     }
 }
@@ -574,9 +569,9 @@ private struct X2DGripControls: View {
 
     // 安卓 II01.onLayout X2D 分支按 958×438 设计网格排布，k = 2.376px/网格 ÷ 2 = 1.188 design/网格；
     // 握柄 331+fOl(20)=351 × 417 网格 → 417.0 × 495.4 design。以下坐标均为握柄局部坐标。
-    private let gripW: CGFloat = 417.0
-    private let gripH: CGFloat = 495.4
-    private let k: CGFloat = 1.188
+    private let gripW: CGFloat = 427.5
+    private let gripH: CGFloat = 496.5
+    private let k: CGFloat = 1.194
     private let dp: CGFloat = 1.375   // 1dp = density(2.75)/2 design
 
     var body: some View {
@@ -601,12 +596,12 @@ private struct X2DGripControls: View {
                 .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .position(x: 37 * k, y: 59 * k)
+            .position(x: 48.3, y: 59 * k)
 
             // 顶部中：横向 EV 刻度条（IlO00：220×38 网格）
             evTickBar
                 .frame(width: 220 * k, height: 38 * k)
-                .position(x: 175.5 * k, y: 59 * k)
+                .position(x: 210.5, y: 59 * k)
 
             // 顶部右：光圈花形圆钮（IlOOO：38 网格圆 + 六叶片光圈）
             Button {
@@ -618,7 +613,7 @@ private struct X2DGripControls: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .position(x: 314 * k, y: 59 * k)
+            .position(x: 379.0, y: 59 * k)
 
             // 模式下拉胶囊（IlO10：124×约30 网格，位于握柄 64% 宽度处）
             Button {
@@ -643,20 +638,20 @@ private struct X2DGripControls: View {
                         Spacer().frame(width: 14)
                     }
                 }
-                .frame(width: 124 * k, height: 30 * k)
+                .frame(width: 124 * k, height: 30 * dp)
                 .shadow(color: .black.opacity(0.38), radius: 4, x: 0, y: 2.5)
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .position(x: 223 * k, y: 101 * k)
+            .position(x: 271.0, y: 120.0)
 
             // 焦段圆钮：77 mm / 52 / 26（对应 3× / 2× / 1×），l0IO 垂直栈
             focalButton(mm: 77, factor: 3.0, showUnit: true)
-                .position(x: 60.5 * k, y: 213 * k - 42 * dp)
+                .position(x: 60.5 * k, y: 212 * k - 42 * dp * 1.052)
             focalButton(mm: 52, factor: 2.0, showUnit: false)
-                .position(x: 60.5 * k, y: 213 * k)
+                .position(x: 60.5 * k, y: 212 * k)
             focalButton(mm: 26, factor: 1.0, showUnit: false)
-                .position(x: 60.5 * k, y: 213 * k + 42 * dp)
+                .position(x: 60.5 * k, y: 212 * k + 42 * dp * 1.052)
 
             // 红点录像键（IlO0l：38 网格视框，实际可见外径 38 网格 − 6dp）
             Button {
@@ -689,7 +684,7 @@ private struct X2DGripControls: View {
                 .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .position(x: 196.5 * k, y: 244 * k)
+            .position(x: 242.8, y: 290.0)
 
             // X2D II 压印（原版 x2d_engrave 素材）：严格按安卓双 Paint 叠加
             // 下层白色 0.235 偏移 +0.9dp 作凹刻高光，上层黑色 0.77
@@ -711,7 +706,7 @@ private struct X2DGripControls: View {
                     .frame(width: 92 * k, height: (110.0 / 132.0) * 92 * k)
                 }
             }
-            .position(x: 136.5 * k, y: 351.5 * k)
+            .position(x: 163.0, y: 417.6)
 
             // 原版金色 H 快门（x2d_shutter 素材）：安卓 f33 = 96/0.92 网格 = 124.0 design
             Button {
@@ -722,12 +717,12 @@ private struct X2DGripControls: View {
                         Image(uiImage: shutter)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
-                            .frame(width: 124.0, height: 124.0)
+                            .frame(width: 114.0, height: 114.0)
                     } else {
                         Circle()
                             .fill(RadialGradient(colors: [Color(hex: 0xFFD27A), Color(hex: 0xFF9A2E), Color(hex: 0xB74E02)],
                                                  center: .init(x: 0.35, y: 0.3), startRadius: 2, endRadius: 62))
-                            .frame(width: 110, height: 110)
+                            .frame(width: 102, height: 102)
                         Image(systemName: "h.circle.fill")
                             .font(.system(size: 40, weight: .bold))
                             .foregroundColor(.black.opacity(0.5))
@@ -744,7 +739,7 @@ private struct X2DGripControls: View {
                 .contentShape(Circle())
             }
             .buttonStyle(ShutterPressStyle())
-            .position(x: 256.5 * k, y: 295.5 * k)
+            .position(x: 314.7, y: 351.0)
         }
         .frame(width: gripW, height: gripH, alignment: .topLeading)
     }
@@ -782,16 +777,35 @@ private struct X2DGripControls: View {
                         if c > 0.08 {
                             let x = cx + sin(rad) * halfW
                             let alpha = min(1.0, max(0.0, pow(c, 1.25) * 195 + 60) / 255.0)
-                            let inset = (1 - c) * 3.5 * dp + 5 * dp
+                            // IlO00: I0lO.Ill(1, cos, 3.5dp, 5dp) → 中心 3.5dp、边缘 5dp 内缩
+                            let inset = 5 * dp - (1 - c) * 1.5 * dp
                             let lw = pow(c, 0.2) * 3.3 * dp
                             var p = Path()
                             p.move(to: CGPoint(x: x, y: rect.minY + inset))
                             p.addLine(to: CGPoint(x: x, y: rect.maxY - inset))
-                            tickCtx.stroke(p, with: .color(.white.opacity(Double(alpha) * 0.92)),
+                            tickCtx.stroke(p, with: .color(.white.opacity(Double(alpha))),
                                            style: StrokeStyle(lineWidth: lw, lineCap: .round))
                         }
                         deg += 8
                     }
+                    // 安卓原版线性高光：两端 0xE6000000 暗角 + 30%~48% 白色镜面高光带
+                    tickCtx.fill(Path(rect), with: .linearGradient(
+                        Gradient(stops: [
+                            .init(color: Color.black.opacity(0.90), location: 0.0),
+                            .init(color: .clear, location: 0.22),
+                            .init(color: .clear, location: 0.78),
+                            .init(color: Color.black.opacity(0.90), location: 1.0)
+                        ]),
+                        startPoint: CGPoint(x: rect.minX, y: rect.midY),
+                        endPoint: CGPoint(x: rect.maxX, y: rect.midY)))
+                    tickCtx.fill(Path(rect), with: .linearGradient(
+                        Gradient(stops: [
+                            .init(color: Color.white.opacity(0.95), location: 0.0),
+                            .init(color: Color.black.opacity(0.15), location: 0.5),
+                            .init(color: Color.white.opacity(0.95), location: 1.0)
+                        ]),
+                        startPoint: CGPoint(x: rect.minX + rect.width * 0.30, y: rect.midY),
+                        endPoint: CGPoint(x: rect.minX + rect.width * 0.48, y: rect.midY)))
                 }
 
                 // EV 胶囊（中央黑底）：高度 20dp，圆角 10dp
@@ -810,7 +824,7 @@ private struct X2DGripControls: View {
                 DownTriangle()
                     .fill(HKColor.orange)
                     .frame(width: 8 * dp, height: 5 * dp)
-                    .position(x: w / 2, y: 1.0)
+                    .position(x: w / 2, y: 4.5 * dp)
             }
             .contentShape(Capsule())
             .gesture(
@@ -838,24 +852,24 @@ private struct X2DGripControls: View {
                     .shadow(color: .black.opacity(0.55), radius: 3, x: 0, y: 2.5 * dp)
                 Circle()
                     .stroke(selected ? HKColor.orange : Color(hex: 0x8C5A32).opacity(0.82),
-                            lineWidth: selected ? 2.2 * dp : 1.0 * dp)
+                            lineWidth: (selected ? 2.2 * dp : 1.0 * dp) * 1.052)
                 if showUnit {
                     VStack(spacing: -1.0) {
                         Text("\(mm)")
-                            .font(.system(size: 11.0 * dp, weight: .bold))
+                            .font(.system(size: 11.0 * dp * 1.052, weight: .bold))
                         Text("mm")
-                            .font(.system(size: 8.0 * dp, weight: .regular))
+                            .font(.system(size: 8.0 * dp * 1.052, weight: .regular))
                     }
                     .foregroundColor(HKColor.orange)
                     .offset(y: -1 * dp)
                 } else {
                     Text("\(mm)")
-                        .font(.system(size: 11.0 * dp, weight: .bold))
+                        .font(.system(size: 11.0 * dp * 1.052, weight: .bold))
                         .foregroundColor(Color(hex: 0xE8E8EA))
                         .offset(y: 2 * dp)
                 }
             }
-            .frame(width: 33 * dp, height: 33 * dp)
+            .frame(width: 33 * dp * 1.052, height: 33 * dp * 1.052)
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
