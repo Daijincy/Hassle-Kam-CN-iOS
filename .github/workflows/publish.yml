@@ -33,23 +33,19 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Check artifact
         run: ls -la dist
-      - name: Publish to v1.1.3
+      - name: Publish to v1.1.4
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.3
-          name: Hassle Kam CN iOS v1.1.3
+          tag_name: v1.1.4
+          name: Hassle Kam CN iOS v1.1.4
           files: dist/*.ipa
           append_body: true
           body: |
-            ## v1.1.3（2026-12-23）
-            - iOS 版移除 XPAN 宽幅界面与入口，仅保留 X2D II 机身操作界面（旧存档强制切回 X2D 4:3/16:9）
-            - X2D II 握柄按安卓 IlO0I/IlO0l/IlO00/IlO10/l0IO/IlOOO 等真实绘制公式重做
-            - LUT / EV 刻度条 / 光圈花钮 38 网格直径，控件精确落位
-            - EV 刻度条采用安卓 8° 步进、cos^1.25 边缘淡出、中心 EV 黑胶囊与固定橙三角
-            - 光圈钮改为自绘六叶片光圈（非 SF Symbol）
-            - 焦段圆钮 33dp 直径 + 42dp 行距，77mm 选中橙环/橙字、未选中暗橙棕细环
-            - 红点录像键按安卓 38 网格 − 6dp 可见外径、内圈 0.62、红点 0.30、高光点重绘
-            - 金色 H 快门按 f33=124 design 尺寸复位，X2D II 压印 109×91 位置精确对齐
-            - 握柄改为安卓 351×417 网格（417.0×495.4 design）、26 网格圆角、皮革镜像平铺 + 顶部/左侧受光
-            - 机身与侧键列按安卓 958×438 网格重新对齐，侧键胶囊 41.25×95.04、三环三角排布、竖排 X2D II 改为机身颜色切换（不再切 XPAN）
-            - 指南 / 隐私 / 欢迎页移除 XPAN 文案
+            ## v1.1.4（2026-12-23）
+            - 根视图忽略安全区全屏铺满，横屏不再出现左右黑边导致整机 HUD 缩小
+            - X2D II 握柄按安卓实拍重新校准：握柄 427.5×496.5 design（31 圆角），LUT / EV / 光圈 / 模式胶囊 / 焦段 / 红点 / 快门全部按原版归一化坐标复位
+            - 皮革贴图补上安卓 IlO0I 的 ColorMatrix(0.66, 0.76, 0.56) 压暗处理，顶部/左侧叠加改为原版黑色渐隐（0.40 / 0.333），去除多余高光
+            - 焦段圆钮补上 l0IO sizeScale 1.052，直径与 42dp 行距和原版一致
+            - EV 刻度条按 IlO00 修正：中心 3.5dp—边缘 5dp 内缩、去掉额外透明度衰减、增加两端暗角与 30%~48% 镜面高光带，橙三角下移到胶囊顶边
+            - 金色 H 快门按安卓 onDraw 取 0.92 内缩（114 design）并右移对准原版位置
+            - 发布工作流同步更新为 v1.1.4
