@@ -422,13 +422,13 @@ private struct X2DScreenOverlay: View {
             Text("P")
                 .font(.custom("XPANMech-Medium", size: 22))
                 .foregroundColor(.white.opacity(0.96))
-                .position(x: 22, y: 396)
+                .position(x: 22, y: 382)
 
             Text(abs(app.ev) < 0.05 ? "0.0" : String(format: "%.1f", app.ev))
                 .font(.custom("XPANMech-Medium", size: 13))
                 .foregroundColor(.white.opacity(0.92))
                 .frame(width: 46, alignment: .leading)
-                .position(x: 68, y: 398)
+                .position(x: 68, y: 384)
 
             // 底部：横向滑轨（拖动调 EV）
             X2DHorizontalEVSlider(width: 210)
@@ -438,12 +438,12 @@ private struct X2DScreenOverlay: View {
             Text(apertureText)
                 .font(.custom("XPANMech-Medium", size: 13))
                 .foregroundColor(.white.opacity(0.92))
-                .position(x: 222, y: 378)
+                .position(x: 222, y: 370)
 
             Text(shutterText)
                 .font(.custom("XPANMech-Medium", size: 13))
                 .foregroundColor(.white.opacity(0.92))
-                .position(x: 330, y: 378)
+                .position(x: 330, y: 370)
 
             // 右下：LUNA.FR 橙色胶囊
             HStack(spacing: 4) {
@@ -464,7 +464,7 @@ private struct X2DScreenOverlay: View {
                 .font(.custom("XPANMech-Medium", size: 12))
                 .foregroundColor(.white.opacity(0.88))
                 .frame(width: 90, alignment: .trailing)
-                .position(x: vw - 54, y: 398)
+                .position(x: vw - 54, y: 384)
         }
         .frame(width: vw, height: vh, alignment: .topLeading)
     }
