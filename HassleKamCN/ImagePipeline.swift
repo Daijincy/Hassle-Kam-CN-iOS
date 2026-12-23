@@ -18,7 +18,14 @@ final class ImagePipeline {
         // 滤镜强度：把各项参数向“原图”靠拢
         r.exposure *= s
         r.contrast = 1.0 + (r.contrast - 1.0) * s
-        r.saturation = r.mono ? 1.0 : (1.0 + (r.saturation - 1.0) * s)
+        if r.mono {
+            // 黑白滤镜的“去饱和”也要随强度线性退回：s=1 全黑白，s=0 原图彩色。
+            // 旧实现只在 mono=true 时强制饱和度为 0，导致强度滑块对黑白滤镜完全失效。
+            r.saturation = 1.0 - s
+            r.mono = false
+        } else {
+            r.saturation = 1.0 + (r.saturation - 1.0) * s
+        }
         r.vibrance *= s
         r.temperature = 6500.0 + (r.temperature - 6500.0) * s
         r.tint *= s
@@ -230,7 +237,9 @@ final class ImagePipeline {
         if valid.count == 1 { return first }
         let firstCI = toCIImage(first)
         let extent = firstCI.extent
-        // 各帧权重之和归一化为 1.0（之前是 1.28，合成后会整体过曝约 +0.36 EV）
+        // 各帧权重之和归一化为 1.0。Core Image 是预乘 alpha 工作流：
+        // RGB 与 alpha 必须乘以同一个权重（旧代码 alpha 固定为 1，累加后 alpha=N，
+        // 显示端反预乘会把合成结果压暗约 1/N，夜景/HQ 多帧亮度异常）。
         let weight = min(0.72, 1.0 / Double(valid.count))
         var acc: CIImage?
         for frame in valid {
@@ -244,7 +253,7 @@ final class ImagePipeline {
                 "inputRVector": CIVector(x: CGFloat(weight), y: 0, z: 0, w: 0),
                 "inputGVector": CIVector(x: 0, y: CGFloat(weight), z: 0, w: 0),
                 "inputBVector": CIVector(x: 0, y: 0, z: CGFloat(weight), w: 0),
-                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1)
+                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(weight))
             ])
             if let previous = acc {
                 acc = apply("CIAdditionCompositing", scaled, [kCIInputBackgroundImageKey: previous])

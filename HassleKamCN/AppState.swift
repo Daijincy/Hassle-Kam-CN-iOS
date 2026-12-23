@@ -36,6 +36,7 @@ final class AppState: ObservableObject {
     @Published var sideNewBadgeVisible = true
     @Published var introVideo: IntroClip?
     @Published var showWelcome = false
+    @Published var showX2DBoot = false
     @Published var viewerImage: UIImage?
     @Published var shutterFlash = false
     @Published var focusPoint: CGPoint?
@@ -48,14 +49,20 @@ final class AppState: ObservableObject {
     private var recentURLs: [URL] = []
     private var countdownToken = 0
     private var viewerLoading = false
+    private var x2dBootStarted = false
+    private static let x2dBootSeenKey = "x2dBootSeenVersion"
+    private static let x2dBootSeenValue = "8.0 Noel"
 
     init() {
         showWelcome = !settings.welcomeSeen
+        UIDevice.current.isBatteryMonitoringEnabled = true
         refreshGallery()
-        // 原版开机 / 演示动画（安卓 APK raw 内原样 mp4）；模拟器跳过以免影响自动截图
+        //安卓原版开机动画：纯界面自绘 5.6 秒（o/IlOO0），不是 APK 里的演示 mp4。
+        // 首次安装先看欢迎页，点“开始拍摄”后再播；之后每次冷启动播放一次，版本号变化时重播。
+        // 模拟器跳过，避免影响自动截图。
         #if !targetEnvironment(simulator)
-        if !UserDefaults.standard.bool(forKey: "bootIntroShown") {
-            introVideo = .starburst
+        if !showWelcome {
+            startX2DBootIfNeeded()
         }
         #endif
         engine.grade = settings.grade
@@ -241,6 +248,38 @@ final class AppState: ObservableObject {
         withAnimation(.easeOut(duration: 0.25)) {
             showWelcome = false
         }
+        // 欢迎页淡出后再播开机动画，避免前半秒被欢迎页盖住
+        #if !targetEnvironment(simulator)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            self?.startX2DBootIfNeeded()
+        }
+        #endif
+    }
+
+    // MARK: X2D II 原版开机动画
+
+    /// 首次（或安卓开机已看版本号变化）时播放一次；与安卓 SharedPreferences "x2d_boot_seen" == "8.0 Noel" 对齐
+    private func startX2DBootIfNeeded() {
+        guard !x2dBootStarted else { return }
+        let seen = UserDefaults.standard.string(forKey: Self.x2dBootSeenKey)
+        guard seen != Self.x2dBootSeenValue else { return }
+        x2dBootStarted = true
+        UserDefaults.standard.set(Self.x2dBootSeenValue, forKey: Self.x2dBootSeenKey)
+        showX2DBoot = true
+    }
+
+    /// 使用指南里的“重播 X2D 开机动画”
+    func replayX2DBoot() {
+        closePanel()
+        showX2DBoot = false
+        // 先让 SwiftUI 卸载旧的绘制视图，再重新挂载，确保 CADisplayLink 从头计时
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+            self?.showX2DBoot = true
+        }
+    }
+
+    func finishX2DBoot() {
+        if showX2DBoot { showX2DBoot = false }
     }
 
     func toggleFlash() {

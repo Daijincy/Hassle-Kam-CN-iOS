@@ -22,6 +22,14 @@ final class PreviewFeed: ObservableObject {
     @Published var image: UIImage?
 }
 
+/// 屏内曝光读数独立发布通道（约 2.5Hz），只驱动 ISO / 快门两处文字刷新，
+/// 既保持安卓 vf 的实时读数，也不会让整棵 HUD 每帧重算。
+final class ExposureFeed: ObservableObject {
+    @Published var iso: Float = 100
+    @Published var aperture: Float = 1.8
+    @Published var shutterText: String = "1/125"
+}
+
 enum CameraError: LocalizedError {
     case noCamera
     case captureFailed
@@ -54,6 +62,8 @@ final class CameraEngine: NSObject, ObservableObject {
 
     /// 取景预览帧（独立 ObjectWillChange 通道，不随 CameraEngine 的属性发布）
     let preview = PreviewFeed()
+    /// 屏内 ISO / 光圈 / 快门实时读数
+    let exposure = ExposureFeed()
     @Published var authorized = false
     @Published var usingSample = true
     @Published var isRecordingMovie = false
@@ -77,6 +87,7 @@ final class CameraEngine: NSObject, ObservableObject {
     }
 
     private var lastFrameTime: CFTimeInterval = 0
+    private var lastExposureUpdate: CFTimeInterval = 0
     private var photoCompletion: ((Result<CapturedPhoto, Error>) -> Void)?
     private var processingImage: UIImage?
     private var processingRaw: Data?
@@ -101,7 +112,17 @@ final class CameraEngine: NSObject, ObservableObject {
 
     override init() {
         super.init()
-        preview.image = UIImage(named: "sample_xpan.jpg")
+        // X2D 界面示例画面：不再使用已移除的 XPAN 素材
+        preview.image = UIImage(named: "sample_x2d.jpg") ?? UIImage(named: "sample_xpan.jpg")
+    }
+
+    private func refreshExposureFeed() {
+        let iso = device?.iso ?? 100
+        let ap = device?.lensAperture ?? 1.8
+        let shutter = currentShutterText
+        if abs(exposure.iso - iso) > 0.5 { exposure.iso = iso }
+        if abs(exposure.aperture - ap) > 0.01 { exposure.aperture = ap }
+        if exposure.shutterText != shutter { exposure.shutterText = shutter }
     }
 
     // MARK: 生命周期
@@ -191,13 +212,23 @@ final class CameraEngine: NSObject, ObservableObject {
             DispatchQueue.main.async {
                 self.cameraReady = true
                 self.usingSample = false
+                self.refreshExposureFeed()
             }
         }
     }
 
     func stop() {
         sessionQueue.async {
+            if self.movieOutput.isRecording { self.movieOutput.stopRecording() }
             if self.session.isRunning { self.session.stopRunning() }
+        }
+    }
+
+    /// 从后台回到前台时恢复会话（配置已完成才恢复，首次授权流程由 start() 负责）
+    func resume() {
+        sessionQueue.async {
+            guard self.configured, self.device != nil, !self.session.isRunning else { return }
+            self.session.startRunning()
         }
     }
 
@@ -285,6 +316,10 @@ final class CameraEngine: NSObject, ObservableObject {
                 DispatchQueue.main.async { completion(.failure(CameraError.noCamera)) }
                 return
             }
+            guard self.session.outputs.contains(self.photoOutput) else {
+                DispatchQueue.main.async { completion(.failure(CameraError.noCamera)) }
+                return
+            }
             if self.photoCompletion != nil {
                 DispatchQueue.main.async { completion(.failure(CameraError.busy)) }
                 return
@@ -330,6 +365,10 @@ extension CameraEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
         let now = CACurrentMediaTime()
         if now - lastFrameTime < 1.0 / 30.0 { return }
         lastFrameTime = now
+        if now - lastExposureUpdate >= 0.4 {
+            lastExposureUpdate = now
+            DispatchQueue.main.async { [weak self] in self?.refreshExposureFeed() }
+        }
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let current = self.grade
         guard let img = ImagePipeline.previewFrame(from: buffer, grade: current, maxWidth: 1100) else { return }
