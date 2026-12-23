@@ -73,8 +73,8 @@ struct RootView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
-        // 注意：不在 GeometryReader 上 ignoresSafeArea —— 这样 geo.size 就是安全区尺寸，
-        // 横屏时左右两侧的灵动岛 / 刘海不会盖住 EV 刻度、水平仪与机身按键。
+        // 按安卓原版 1:1 铺满整屏：忽略安全区，避免横屏左右黑边导致整机 HUD 缩小。
+        .ignoresSafeArea()
         .persistentSystemOverlays(.hidden)
         .onAppear {
             UIDevice.current.beginGeneratingDeviceOrientationNotifications()
