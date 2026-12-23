@@ -333,7 +333,7 @@ final class SettingsStore: ObservableObject {
 
     init() {
         let d = UserDefaults.standard
-        skin = CameraSkin(rawValue: d.string(forKey: "skin") ?? "") ?? .xpan
+        skin = .x2d // iOS 版已移除 XPAN 界面，旧存档也强制 X2D
         mode = CaptureMode(rawValue: d.integer(forKey: "mode")) ?? .normal
         filter = FilmFilter(rawValue: d.string(forKey: "filter") ?? "") ?? .original
         filterStrength = d.object(forKey: "filterStrength") == nil ? 1.0 : d.double(forKey: "filterStrength")
@@ -366,7 +366,7 @@ final class SettingsStore: ObservableObject {
         if let domain = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: domain)
         }
-        skin = .xpan
+        skin = .x2d
         mode = .normal
         filter = .original
         filterStrength = 1.0

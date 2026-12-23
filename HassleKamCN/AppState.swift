@@ -73,6 +73,9 @@ final class AppState: ObservableObject {
         if let raw = previewEnv["HK_PREVIEW_MODE"], let m = Int(raw), let cm = CaptureMode(rawValue: m) {
             settings.mode = cm
         }
+        if let raw = previewEnv["HK_PREVIEW_ZOOM"], let z = Double(raw) {
+            zoomFactor = max(1.0, min(3.0, z))
+        }
         #endif
 
         settings.objectWillChange
@@ -119,13 +122,11 @@ final class AppState: ObservableObject {
     }
 
     var currentAspect: CGFloat {
-        if settings.skin == .xpan { return 65.0 / 24.0 }
-        return settings.aspect169 ? 16.0 / 9.0 : 4.0 / 3.0
+        settings.aspect169 ? 16.0 / 9.0 : 4.0 / 3.0
     }
 
     var aspectLabel: String {
-        if settings.skin == .xpan { return "XPAN · 65:24" }
-        return settings.aspect169 ? "X2D II · 16:9" : "X2D II · 4:3"
+        settings.aspect169 ? "X2D II · 16:9" : "X2D II · 4:3"
     }
 
     /// 重新加载应用内相册缩略图（后台降采样，主线程只更新结果）
@@ -212,8 +213,7 @@ final class AppState: ObservableObject {
     }
 
     func selectSkin(_ skin: CameraSkin) {
-        settings.skin = skin
-        showToast(skin == .xpan ? "XPAN 界面 · 65:24" : "Hassleblad X2D II 界面")
+        settings.skin = .x2d
     }
 
     func selectMode(_ mode: CaptureMode) {

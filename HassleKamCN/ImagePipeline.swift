@@ -340,12 +340,7 @@ final class ImagePipeline {
 
     /// 信息行：画幅比例 · 真实快门 · 真实光圈 · 真实 ISO · EV（缺少实测参数时省略对应项，不再写死假 EXIF）
     static func infoLine(skin: CameraSkin, mode: CaptureMode, grade: GradeSettings, wide169: Bool, exif: ExifSnapshot?) -> String {
-        let ratio: String
-        if skin == .xpan {
-            ratio = "65:24"
-        } else {
-            ratio = wide169 ? "16:9" : "4:3"
-        }
+        let ratio = wide169 ? "16:9" : "4:3"
         var parts: [String] = [ratio]
         if let exif = exif {
             if let t = exif.exposureTime, t > 0 {

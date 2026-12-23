@@ -125,7 +125,7 @@ struct X2DHUD: View {
     // MARK: 相机主机身（屏侧）
 
     private var cameraBody: some View {
-        // 机身矩形：画布坐标 x 59...730, y 17...522（671×505）
+        // 安卓 IlO0I 机身：x 59.3...728.2, y 21.3...516.7（668.9×495.4）
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .fill(bodyGradient)
@@ -139,15 +139,18 @@ struct X2DHUD: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .stroke(Color.white.opacity(0.08), lineWidth: 1)
 
-                // 取景画面 + 屏内信息叠层（local 基坐标系：屏总成）
+                // 取景画面 + 屏内信息叠层：安卓 vf 488×366 网格 = 579.7×434.8 design
                 ZStack(alignment: .topLeading) {
                     ViewfinderWindow(corner: 6, showGrid: app.settings.gridEnabled)
-                        .frame(width: 572, height: 424)
+                        .frame(width: 579.7, height: 434.8)
                     X2DScreenOverlay(size: CGSize(width: 572, height: 424))
+                        .frame(width: 572, height: 424, alignment: .topLeading)
+                        .scaleEffect(x: 579.7 / 572.0, y: 434.8 / 424.0, anchor: .topLeading)
+                        .frame(width: 579.7, height: 434.8, alignment: .topLeading)
                 }
-                .frame(width: 572, height: 424, alignment: .topLeading)
+                .frame(width: 579.7, height: 434.8, alignment: .topLeading)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .offset(x: 6, y: 6)
+                .offset(x: 4.8, y: 4.7)
 
                 // 高光扫边
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -157,8 +160,8 @@ struct X2DHUD: View {
                         lineWidth: 1.2
                     )
             }
-            .frame(width: 584, height: 475)
-            .offset(x: 14, y: 18)
+            .frame(width: 594, height: 483.6)
+            .offset(x: 10.7, y: 6.0)
 
             // 底部黑条里的 HASSELBLAD 原版字标
             Group {
@@ -166,7 +169,7 @@ struct X2DHUD: View {
                     Image(uiImage: mark)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
-                        .frame(width: 336)
+                        .frame(width: 292.3)
                         .opacity(0.95)
                 } else {
                     Text("H A S S E L B L A D")
@@ -175,22 +178,22 @@ struct X2DHUD: View {
                         .foregroundColor(.white.opacity(0.95))
                 }
             }
-            .frame(width: 584, height: 42)
-            .position(x: 14 + 292, y: 18 + 475 - 21)
+            .frame(width: 292.3, height: 39.2)
+            .position(x: 305.35, y: 468.7)
 
             // 机身右侧按键列（位于屏幕右边框与机身边缘之间）
             sideButtonColumn
-                .frame(width: 52)
-                .position(x: 637, y: 247)
+                .frame(width: 41.25)
+                .position(x: 637.4, y: 232.9)
 
             // 底部指示灯白点
             Circle()
                 .fill(Color.white.opacity(0.85))
-                .frame(width: 8, height: 8)
-                .position(x: 637, y: 480)
+                .frame(width: 10.7, height: 10.7)
+                .position(x: 637.4, y: 469.5)
         }
-        .frame(width: 671, height: 505)
-        .position(x: 394.5, y: 269.5)
+        .frame(width: 668.9, height: 495.4)
+        .position(x: 59.3 + 668.9 / 2, y: 21.3 + 495.4 / 2)
         .shadow(color: .black.opacity(0.45), radius: 12, x: 3, y: 8)
     }
 
@@ -210,9 +213,9 @@ struct X2DHUD: View {
     // MARK: 机身右侧四枚竖排按键 + 「新」角标
 
     private var sideButtonColumn: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 13.7) {
             // 1. D-LUT / 色彩（带「新」角标）
-            SideCapsuleButton(height: 88, action: { app.sideNewBadgeVisible = false; app.togglePanel(.palette) }) {
+            SideCapsuleButton(height: 95.04, action: { app.sideNewBadgeVisible = false; app.togglePanel(.palette) }) {
                 ZStack(alignment: .topLeading) {
                     if app.sideNewBadgeVisible {
                         Text("新")
@@ -229,14 +232,14 @@ struct X2DHUD: View {
             }
 
             // 2. 参数调节（打开设置）
-            SideCapsuleButton(height: 88, action: { app.togglePanel(.settings) }) {
+            SideCapsuleButton(height: 95.04, action: { app.togglePanel(.settings) }) {
                 Image(systemName: "slider.horizontal.3")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundColor(.white.opacity(0.9))
             }
 
             // 3. 相册缩略图 + 播放
-            SideCapsuleButton(height: 86, action: {
+            SideCapsuleButton(height: 95.04, action: {
                 app.refreshGallery()
                 app.togglePanel(.gallery)
             }) {
@@ -264,51 +267,67 @@ struct X2DHUD: View {
                 }
             }
 
-            // 4. 竖排 X2D II（切换回 XPAN 皮肤）
-            SideCapsuleButton(height: 96, action: { app.selectSkin(.xpan) }) {
+            // 4. 竖排 X2D II（XPAN 已移除：改为切换苔绿/黑机身）
+            SideCapsuleButton(height: 95.04, action: {
+                app.settings.bodyGreen.toggle()
+                app.showToast(app.settings.bodyGreen ? "X2D 苔绿机身" : "X2D 经典黑机身")
+            }) {
                 Text("X2D II")
-                    .font(.custom("XPANMech-Medium", size: 11))
+                    .font(.system(size: 15.5, weight: .bold))
+                    .italic()
                     .foregroundColor(HKColor.orange)
                     .rotationEffect(.degrees(-90))
                     .fixedSize()
             }
         }
-        .frame(width: 52)
+        .frame(width: 41.25)
     }
 
     // MARK: 握柄（原版皮革贴图 + 按键）
 
     private var grip: some View {
-        // 握柄矩形：画布坐标 x 750...1180, y 16...522（430×506）
-        ZStack(alignment: .topLeading) {
-            // 皮革底：严格按安卓 BitmapShader(MIRROR) 平铺原版 x2d_leather 贴图
-            // （原图 500×260 px，Shader 缩放 0.9；本设计画布为实拍 1/2 比例 → 平铺块 225×117）
+        // 安卓 II01 X2D 握柄：x=647+fOl(20)=661...978 网格、y=31...448 网格
+        // → 画布 x 753.2...1170.2、y 21.3...516.7（417.0×495.4，圆角 26 网格=30.9）
+        let w: CGFloat = 417.0
+        let h: CGFloat = 495.4
+        let radius: CGFloat = 30.9
+        return ZStack(alignment: .topLeading) {
+            // 皮革底：原版 x2d_leather 500×260，BitmapShader(MIRROR) scale 0.9 → 平铺 225×117
             ZStack {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(Color(hex: 0x1F1F21))
-                MirroredLeatherView(imageName: "x2d_leather", tileSize: CGSize(width: 225, height: 117))
-                    .frame(width: 430, height: 506)
-                // 轻微上缘受光 / 底部压暗，保留原版贴图亮度（均值约 52）
-                RadialGradient(colors: [Color.white.opacity(0.07), Color.clear],
-                               center: UnitPoint(x: 0.56, y: 0.30),
-                               startRadius: 10, endRadius: 230)
-                    .blendMode(.screen)
-                LinearGradient(colors: [Color.white.opacity(0.03), Color.clear, Color.black.opacity(0.16)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                LinearGradient(colors: [Color(hex: 0x1B251F), Color(hex: 0x1F2A24), Color(hex: 0x1E2923)],
+                               startPoint: .leading, endPoint: .trailing)
                 if app.settings.bodyGreen {
                     Color(hex: 0x4B5A41).opacity(0.20)
                 }
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .stroke(gripStroke, lineWidth: 1.2)
+                MirroredLeatherView(imageName: "x2d_leather", tileSize: CGSize(width: 225, height: 117))
+                    .frame(width: w, height: h)
+                // 安卓：顶部 24dp 白 0.10 渐隐、左侧 18dp 白 0.055 渐隐
+                LinearGradient(colors: [Color.white.opacity(0.10), Color.clear],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 24 * 1.375)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                LinearGradient(colors: [Color.white.opacity(0.055), Color.clear],
+                               startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 18 * 1.375)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                // 轻微受光/压暗，保持贴图中心亮带
+                RadialGradient(colors: [Color.white.opacity(0.075), Color.clear],
+                               center: UnitPoint(x: 0.53, y: 0.28),
+                               startRadius: 8, endRadius: 215)
+                    .blendMode(.screen)
+                LinearGradient(colors: [Color.clear, Color.black.opacity(0.14)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .stroke(gripStroke, lineWidth: 1.1)
             }
-            .frame(width: 430, height: 506)
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .frame(width: w, height: h)
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
 
             X2DGripControls()
         }
-        .frame(width: 430, height: 506)
-        .position(x: 965, y: 269)
-        .shadow(color: .black.opacity(0.45), radius: 12, x: 4, y: 8)
+        .frame(width: w, height: h)
+        .position(x: 753.2 + w / 2, y: 21.3 + h / 2)
+        .shadow(color: .black.opacity(0.50), radius: 12, x: 3, y: 7)
     }
 }
 
@@ -553,83 +572,93 @@ private struct X2DGripControls: View {
     @EnvironmentObject var app: AppState
     @State private var evDragStart: Double?
 
+    // 安卓 II01.onLayout X2D 分支按 958×438 设计网格排布，k = 2.376px/网格 ÷ 2 = 1.188 design/网格；
+    // 握柄 331+fOl(20)=351 × 417 网格 → 417.0 × 495.4 design。以下坐标均为握柄局部坐标。
+    private let gripW: CGFloat = 417.0
+    private let gripH: CGFloat = 495.4
+    private let k: CGFloat = 1.188
+    private let dp: CGFloat = 1.375   // 1dp = density(2.75)/2 design
+
     var body: some View {
         ZStack(alignment: .topLeading) {
-            // 顶部左：LUT 圆钮
+            // 顶部左：LUT 圆钮（OlIO：38 网格圆，暗底 #111113）
             Button {
                 app.togglePanel(.palette)
             } label: {
                 ZStack {
                     Circle()
-                        .fill(LinearGradient(colors: [Color(hex: 0x3B3D42), Color(hex: 0x18191C)],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-                    Circle().stroke(Color.white.opacity(0.35), lineWidth: 1.2)
+                        .fill(Color(hex: 0x111113))
+                    Circle()
+                        .stroke(app.panel == .palette ? HKColor.orange : Color.white.opacity(0.24),
+                                lineWidth: app.panel == .palette ? 1.6 * dp : 1.0 * dp)
                     Text("LUT")
-                        .font(.custom("XPANMech-Medium", size: 12))
-                        .foregroundColor(.white.opacity(0.95))
+                        .font(.system(size: 11.0 * dp, weight: .bold))
+                        .tracking(1.1)
+                        .foregroundColor(app.panel == .palette ? HKColor.orange : Color(hex: 0xE8E8EA))
                 }
-                .frame(width: 50, height: 50)
+                .frame(width: 38 * k, height: 38 * k)
+                .shadow(color: .black.opacity(0.50), radius: 4, x: 0, y: 2.5)
                 .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .position(x: 46, y: 74)
+            .position(x: 37 * k, y: 59 * k)
 
-            // 顶部中：横向 EV 刻度条（可左右拖动）
+            // 顶部中：横向 EV 刻度条（IlO00：220×38 网格）
             evTickBar
-                .frame(width: 267, height: 52)
-                .position(x: 211.5, y: 74)
+                .frame(width: 220 * k, height: 38 * k)
+                .position(x: 175.5 * k, y: 59 * k)
 
-            // 顶部右：光圈花形圆钮
+            // 顶部右：光圈花形圆钮（IlOOO：38 网格圆 + 六叶片光圈）
             Button {
                 app.togglePanel(.settings)
             } label: {
-                ZStack {
-                    Circle()
-                        .fill(LinearGradient(colors: [Color(hex: 0x3B3D42), Color(hex: 0x18191C)],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-                    Circle().stroke(Color.white.opacity(0.35), lineWidth: 1.2)
-                    Image(systemName: "camera.aperture")
-                        .font(.system(size: 21, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.95))
-                }
-                .frame(width: 50, height: 50)
-                .contentShape(Circle())
+                ApertureGlyph()
+                    .frame(width: 38 * k, height: 38 * k)
+                    .shadow(color: .black.opacity(0.45), radius: 4, x: 0, y: 2.5)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .position(x: 385, y: 74)
+            .position(x: 314 * k, y: 59 * k)
 
-            // 模式下拉胶囊
+            // 模式下拉胶囊（IlO10：124×约30 网格，位于握柄 64% 宽度处）
             Button {
                 app.togglePanel(.mode)
             } label: {
-                HStack(spacing: 6) {
-                    Spacer(minLength: 0)
+                ZStack {
+                    Capsule(style: .continuous)
+                        .fill(LinearGradient(colors: [Color(hex: 0x2B2C2F), Color(hex: 0x1B1C1E)],
+                                             startPoint: .top, endPoint: .bottom))
+                    Capsule(style: .continuous)
+                        .stroke(Color.white.opacity(0.20), lineWidth: 1.15)
                     Text(app.settings.mode.shortTitle)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.95))
+                        .font(.system(size: 12.0 * dp, weight: .bold))
+                        .foregroundColor(.white)
                         .lineLimit(1)
-                    Image(systemName: "arrowtriangle.down.fill")
-                        .font(.system(size: 6.5, weight: .bold))
-                        .foregroundColor(.white.opacity(0.75))
-                    Spacer(minLength: 0)
+                        .offset(x: -0.12 * 30 * k)
+                    HStack {
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrowtriangle.down.fill")
+                            .font(.system(size: 7.2, weight: .bold))
+                            .foregroundColor(.white.opacity(0.72))
+                        Spacer().frame(width: 14)
+                    }
                 }
-                .padding(.horizontal, 12)
-                .frame(width: 152, height: 34)
-                .background(Capsule(style: .continuous).fill(Color(hex: 0x1B1D20).opacity(0.86)))
-                .overlay(Capsule(style: .continuous).stroke(Color.white.opacity(0.22), lineWidth: 1))
+                .frame(width: 124 * k, height: 30 * k)
+                .shadow(color: .black.opacity(0.38), radius: 4, x: 0, y: 2.5)
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .position(x: 265, y: 128)
+            .position(x: 223 * k, y: 101 * k)
 
-            // 焦段圆钮：77 mm / 52 / 26（分别对应 3× / 2× / 1×）
+            // 焦段圆钮：77 mm / 52 / 26（对应 3× / 2× / 1×），l0IO 垂直栈
             focalButton(mm: 77, factor: 3.0, showUnit: true)
-                .position(x: 70, y: 194)
+                .position(x: 60.5 * k, y: 213 * k - 42 * dp)
             focalButton(mm: 52, factor: 2.0, showUnit: false)
-                .position(x: 70, y: 250)
+                .position(x: 60.5 * k, y: 213 * k)
             focalButton(mm: 26, factor: 1.0, showUnit: false)
-                .position(x: 70, y: 306)
+                .position(x: 60.5 * k, y: 213 * k + 42 * dp)
 
-            // 红点录像键：切到 LUNA 动态照片模式
+            // 红点录像键（IlO0l：38 网格视框，实际可见外径 38 网格 − 6dp）
             Button {
                 if app.settings.mode == .liveArt {
                     app.selectMode(.normal)
@@ -640,22 +669,30 @@ private struct X2DGripControls: View {
             } label: {
                 ZStack {
                     Circle()
-                        .fill(LinearGradient(colors: [Color(hex: 0x33363A), Color(hex: 0x141517)],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-                    Circle().stroke(Color.white.opacity(0.28), lineWidth: 1)
+                        .fill(LinearGradient(colors: [Color(hex: 0x5D5C60), Color(hex: 0x39383B)],
+                                             startPoint: .top, endPoint: .bottom))
                     Circle()
-                        .fill(app.settings.mode == .liveArt ? Color(hex: 0xFF3B30) : Color(hex: 0xC9302C))
-                        .frame(width: 6, height: 6)
-                        .shadow(color: Color(hex: 0xFF3B30).opacity(0.8), radius: 3)
+                        .stroke(Color.white.opacity(0.16), lineWidth: 1.2 * dp)
+                    Circle()
+                        .fill(Color(hex: 0x161517))
+                        .frame(width: 0.62 * (38 * k - 6 * dp), height: 0.62 * (38 * k - 6 * dp))
+                    Circle()
+                        .fill(app.settings.mode == .liveArt ? Color(hex: 0xFF3B30) : Color(hex: 0xFF3B30))
+                        .frame(width: 0.30 * (38 * k - 6 * dp), height: 0.30 * (38 * k - 6 * dp))
+                        .shadow(color: Color(hex: 0xFF3B30).opacity(0.55), radius: 1.5)
+                    Circle()
+                        .fill(Color.white.opacity(0.10))
+                        .frame(width: 0.08 * (38 * k - 6 * dp), height: 0.08 * (38 * k - 6 * dp))
+                        .offset(x: -0.09 * (38 * k - 6 * dp), y: -0.10 * (38 * k - 6 * dp))
                 }
-                .frame(width: 32, height: 32)
+                .frame(width: 38 * k - 6 * dp, height: 38 * k - 6 * dp)
                 .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .position(x: 243, y: 304)
+            .position(x: 196.5 * k, y: 244 * k)
 
             // X2D II 压印（原版 x2d_engrave 素材）：严格按安卓双 Paint 叠加
-            // 下层白色 0.235 偏移 +1.1 作凹刻高光，上层黑色 0.77（PorterDuff SRC_IN）
+            // 下层白色 0.235 偏移 +0.9dp 作凹刻高光，上层黑色 0.77
             Group {
                 if let engrave = UIImage(named: "x2d_engrave") {
                     ZStack {
@@ -664,19 +701,19 @@ private struct X2DGripControls: View {
                             .renderingMode(.template)
                             .foregroundColor(Color.white.opacity(0.24))
                             .aspectRatio(contentMode: .fit)
-                            .offset(x: 1.1, y: 1.1)
+                            .offset(x: 0.9 * dp, y: 0.9 * dp)
                         Image(uiImage: engrave)
                             .resizable()
                             .renderingMode(.template)
                             .foregroundColor(Color.black.opacity(0.78))
                             .aspectRatio(contentMode: .fit)
                     }
-                    .frame(width: 109, height: 91)
+                    .frame(width: 92 * k, height: (110.0 / 132.0) * 92 * k)
                 }
             }
-            .position(x: 164, y: 418)
+            .position(x: 136.5 * k, y: 351.5 * k)
 
-            // 原版金色 H 快门（x2d_shutter 素材）
+            // 原版金色 H 快门（x2d_shutter 素材）：安卓 f33 = 96/0.92 网格 = 124.0 design
             Button {
                 app.shutterPressed()
             } label: {
@@ -685,14 +722,14 @@ private struct X2DGripControls: View {
                         Image(uiImage: shutter)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
-                            .frame(width: 138, height: 138)
+                            .frame(width: 124.0, height: 124.0)
                     } else {
                         Circle()
                             .fill(RadialGradient(colors: [Color(hex: 0xFFD27A), Color(hex: 0xFF9A2E), Color(hex: 0xB74E02)],
-                                                 center: .init(x: 0.35, y: 0.3), startRadius: 2, endRadius: 70))
-                            .frame(width: 124, height: 124)
+                                                 center: .init(x: 0.35, y: 0.3), startRadius: 2, endRadius: 62))
+                            .frame(width: 110, height: 110)
                         Image(systemName: "h.circle.fill")
-                            .font(.system(size: 44, weight: .bold))
+                            .font(.system(size: 40, weight: .bold))
                             .foregroundColor(.black.opacity(0.5))
                     }
                     if app.isBusy {
@@ -703,60 +740,77 @@ private struct X2DGripControls: View {
                             .background(Circle().fill(Color.black.opacity(0.55)))
                     }
                 }
-                .frame(width: 142, height: 142)
+                .frame(width: 132, height: 132)
                 .contentShape(Circle())
             }
             .buttonStyle(ShutterPressStyle())
-            .position(x: 312, y: 384)
+            .position(x: 256.5 * k, y: 295.5 * k)
         }
-        .frame(width: 430, height: 506, alignment: .topLeading)
+        .frame(width: gripW, height: gripH, alignment: .topLeading)
     }
 
-    // MARK: 横向 EV 刻度条
+    // MARK: 横向 EV 刻度条（IlO00 真实算法：角度步进 8°、cos^1.25 边缘淡出、中心暗胶囊 + 固定橙三角）
 
     private var evTickBar: some View {
         GeometryReader { g in
             let w = g.size.width
             let h = g.size.height
-            let span = w - 32
-            let pointerX = w / 2 + CGFloat(max(-2.0, min(2.0, app.ev)) / 2.0) * (span * 0.30)
-            ZStack(alignment: .topLeading) {
-                Capsule(style: .continuous)
-                    .fill(Color(hex: 0x17181B).opacity(0.82))
-                Capsule(style: .continuous)
-                    .stroke(Color.white.opacity(0.28), lineWidth: 1)
-
+            ZStack {
                 Canvas { context, sz in
-                    let count = 27
-                    let pad: CGFloat = 12
-                    let usable = sz.width - pad * 2
-                    for i in 0..<count {
-                        let x = pad + usable * CGFloat(i) / CGFloat(count - 1)
-                        let dist = abs(i - count / 2)
-                        let tickH: CGFloat = dist < 4 ? 24 : (dist < 8 ? 18 : 11)
-                        var p = Path()
-                        p.move(to: CGPoint(x: x, y: sz.height / 2 - tickH / 2))
-                        p.addLine(to: CGPoint(x: x, y: sz.height / 2 + tickH / 2))
-                        let near = abs(CGFloat(i) / CGFloat(count - 1) - 0.5 + CGFloat(app.ev) / 2.0 * 0.30) < 0.10
-                        context.stroke(p, with: .color(.white.opacity(near ? 0.95 : 0.62)),
-                                       style: StrokeStyle(lineWidth: 3.2, lineCap: .round))
+                    let rect = CGRect(x: 1.5, y: 1.5, width: sz.width - 3, height: sz.height - 3)
+                    let capsule = Path(roundedRect: rect, cornerRadius: rect.height / 2)
+                    context.fill(capsule, with: .linearGradient(
+                        Gradient(stops: [
+                            .init(color: Color(hex: 0x333234), location: 0.0),
+                            .init(color: Color(hex: 0x454446), location: 0.45),
+                            .init(color: Color(hex: 0x2A292B), location: 1.0)
+                        ]),
+                        startPoint: CGPoint(x: 0, y: rect.minY),
+                        endPoint: CGPoint(x: 0, y: rect.maxY)))
+                    context.stroke(capsule, with: .color(Color.white.opacity(0.16)), lineWidth: 1.2)
+
+                    // 刻度：裁剪到胶囊内部
+                    var tickCtx = context
+                    tickCtx.clip(to: capsule)
+                    let cx = rect.midX
+                    let halfW = rect.width / 2 - 9 * dp
+                    let shift = CGFloat(app.ev) * 6.0
+                    var deg: CGFloat = -84 + shift.truncatingRemainder(dividingBy: 8.0)
+                    while deg <= 84 {
+                        let rad = deg * .pi / 180
+                        let c = cos(rad)
+                        if c > 0.08 {
+                            let x = cx + sin(rad) * halfW
+                            let alpha = min(1.0, max(0.0, pow(c, 1.25) * 195 + 60) / 255.0)
+                            let inset = (1 - c) * 3.5 * dp + 5 * dp
+                            let lw = pow(c, 0.2) * 3.3 * dp
+                            var p = Path()
+                            p.move(to: CGPoint(x: x, y: rect.minY + inset))
+                            p.addLine(to: CGPoint(x: x, y: rect.maxY - inset))
+                            tickCtx.stroke(p, with: .color(.white.opacity(Double(alpha) * 0.92)),
+                                           style: StrokeStyle(lineWidth: lw, lineCap: .round))
+                        }
+                        deg += 8
                     }
                 }
 
-                // EV 胶囊（中央黑底）
+                // EV 胶囊（中央黑底）：高度 20dp，圆角 10dp
                 Text("EV")
-                    .font(.custom("XPANMech-Medium", size: 11))
+                    .font(.system(size: 10.5 * dp, weight: .bold))
+                    .tracking(0.8)
                     .foregroundColor(.white)
-                    .frame(width: 40, height: 26)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(hex: 0x0B0C0D)))
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Color.white.opacity(0.22), lineWidth: 0.8))
+                    .frame(width: 44, height: 20 * dp)
+                    .background(RoundedRectangle(cornerRadius: 10 * dp, style: .continuous)
+                        .fill(Color(hex: 0x0B0C0D).opacity(0.94)))
+                    .overlay(RoundedRectangle(cornerRadius: 10 * dp, style: .continuous)
+                        .stroke(Color.white.opacity(0.22), lineWidth: 0.8))
                     .position(x: w / 2, y: h / 2)
 
-                // 顶部橙色三角指针
+                // 顶部橙色三角指针（安卓固定在刻度条中心）
                 DownTriangle()
                     .fill(HKColor.orange)
-                    .frame(width: 11, height: 6)
-                    .position(x: min(max(pointerX, 16), w - 16), y: -1)
+                    .frame(width: 8 * dp, height: 5 * dp)
+                    .position(x: w / 2, y: 1.0)
             }
             .contentShape(Capsule())
             .gesture(
@@ -771,7 +825,7 @@ private struct X2DGripControls: View {
         }
     }
 
-    // MARK: 焦段圆钮
+    // MARK: 焦段圆钮（l0IO X2D 样式：33dp 圆 + 42dp 行距 + 橙环）
 
     private func focalButton(mm: Int, factor: Double, showUnit: Bool) -> some View {
         let selected = abs(app.zoomFactor - factor) < 0.2
@@ -780,24 +834,68 @@ private struct X2DGripControls: View {
         } label: {
             ZStack {
                 Circle()
-                    .fill(LinearGradient(colors: [Color(hex: 0x36393D), Color(hex: 0x161719)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .fill(Color(hex: 0x3F3F40))
+                    .shadow(color: .black.opacity(0.55), radius: 3, x: 0, y: 2.5 * dp)
                 Circle()
-                    .stroke(selected ? HKColor.orange : Color.white.opacity(0.26), lineWidth: selected ? 2.2 : 1.2)
-                VStack(spacing: -1) {
-                    Text("\(mm)")
-                        .font(.custom("XPANMech-Medium", size: showUnit ? 17 : 15))
-                    if showUnit {
+                    .stroke(selected ? HKColor.orange : Color(hex: 0x8C5A32).opacity(0.82),
+                            lineWidth: selected ? 2.2 * dp : 1.0 * dp)
+                if showUnit {
+                    VStack(spacing: -1.0) {
+                        Text("\(mm)")
+                            .font(.system(size: 11.0 * dp, weight: .bold))
                         Text("mm")
-                            .font(.custom("XPANMech-Medium", size: 8))
+                            .font(.system(size: 8.0 * dp, weight: .regular))
                     }
+                    .foregroundColor(HKColor.orange)
+                    .offset(y: -1 * dp)
+                } else {
+                    Text("\(mm)")
+                        .font(.system(size: 11.0 * dp, weight: .bold))
+                        .foregroundColor(Color(hex: 0xE8E8EA))
+                        .offset(y: 2 * dp)
                 }
-                .foregroundColor(selected ? HKColor.orange : .white.opacity(0.92))
             }
-            .frame(width: 56, height: 56)
+            .frame(width: 33 * dp, height: 33 * dp)
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - 光圈图标（IlOOO：38 网格圆 + 六叶片）
+
+private struct ApertureGlyph: View {
+    var body: some View {
+        Canvas { context, sz in
+            let w = sz.width
+            let h = sz.height
+            let c = CGPoint(x: w / 2, y: h / 2)
+            let dp: CGFloat = 1.375
+            let R = min(w, h) / 2 - 1.5 * dp
+            let outerRect = CGRect(x: c.x - R, y: c.y - R, width: 2 * R, height: 2 * R)
+            let outer = Path(ellipseIn: outerRect)
+            context.fill(outer, with: .color(Color(hex: 0x141416)))
+            context.stroke(outer, with: .color(Color.white.opacity(0.46)), lineWidth: 1.15 * dp)
+
+            let r2 = R * 0.56
+            let ring = Path(ellipseIn: CGRect(x: c.x - r2, y: c.y - r2, width: 2 * r2, height: 2 * r2))
+            context.stroke(ring, with: .color(Color.white.opacity(0.74)), lineWidth: 1.25 * dp)
+
+            let fIO = r2 * 0.30
+            let radians: CGFloat = 0.0
+            for i in 0..<6 {
+                let ang = CGFloat(i) * (.pi / 3) + radians
+                let p0 = CGPoint(x: c.x + cos(ang) * fIO, y: c.y + sin(ang) * fIO)
+                let dir = ang + .pi / 2
+                let len = sqrt(max(0, r2 * r2 - fIO * fIO))
+                let p1 = CGPoint(x: p0.x + cos(dir) * len, y: p0.y + sin(dir) * len)
+                var p = Path()
+                p.move(to: p0)
+                p.addLine(to: p1)
+                context.stroke(p, with: .color(Color.white.opacity(0.88)),
+                               style: StrokeStyle(lineWidth: 1.15 * dp, lineCap: .round))
+            }
+        }
     }
 }
 
@@ -811,19 +909,19 @@ private struct SideCapsuleButton<Content: View>: View {
     var body: some View {
         Button(action: action) {
             ZStack {
-                RoundedRectangle(cornerRadius: 17, style: .continuous)
-                    .fill(LinearGradient(colors: [Color(hex: 0x46494E), Color(hex: 0x232528), Color(hex: 0x17181B)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-                RoundedRectangle(cornerRadius: 17, style: .continuous)
-                    .stroke(
-                        LinearGradient(colors: [Color.white.opacity(0.34), Color.white.opacity(0.08)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing),
-                        lineWidth: 1
-                    )
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(hex: 0x3E4044), Color(hex: 0x25272A), Color(hex: 0x17181B)],
+                                         startPoint: .top, endPoint: .bottom))
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .stroke(Color.white.opacity(0.16), lineWidth: 1.1)
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .stroke(LinearGradient(colors: [Color.white.opacity(0.22), Color.clear],
+                                           startPoint: .top, endPoint: .bottom), lineWidth: 0.8)
+                    .padding(1.2)
                 content()
             }
-            .frame(width: 52, height: height)
-            .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+            .frame(width: 41.25, height: height)
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -832,14 +930,17 @@ private struct SideCapsuleButton<Content: View>: View {
 private struct TripleRingIcon: View {
     var body: some View {
         Canvas { context, sz in
-            let r = sz.height * 0.30
+            // 安卓 IlO1O shape0：底部两圆 + 顶部一圆交叠
+            let r = sz.height * 0.25
+            let cx = sz.width / 2
             let cy = sz.height / 2
-            let centers = [CGPoint(x: sz.width * 0.28, y: cy),
-                           CGPoint(x: sz.width * 0.50, y: cy),
-                           CGPoint(x: sz.width * 0.72, y: cy)]
+            let dx = 0.72 * r
+            let centers = [CGPoint(x: cx - dx, y: cy + 0.5 * r),
+                           CGPoint(x: cx + dx, y: cy + 0.5 * r),
+                           CGPoint(x: cx, y: cy - 0.78 * r)]
             for c in centers {
                 let rect = CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)
-                context.stroke(Path(ellipseIn: rect), with: .color(.white.opacity(0.92)), lineWidth: 1.4)
+                context.stroke(Path(ellipseIn: rect), with: .color(.white.opacity(0.95)), lineWidth: 2.2)
             }
         }
     }

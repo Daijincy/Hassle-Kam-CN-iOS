@@ -24,11 +24,8 @@ struct RootView: View {
                 // 纯色底铺满整屏（包括刘海 / 灵动岛所在区域），HUD 主体则限制在安全区内排版
                 HKColor.background.ignoresSafeArea()
 
-                if app.settings.skin == .xpan {
-                    XPanHUD(size: geo.size)
-                } else {
-                    X2DHUD(size: geo.size)
-                }
+                // XPAN 界面已从 iOS 版移除，仅保留 X2D 操作界面
+                X2DHUD(size: geo.size)
 
                 if app.settings.mode == .liveArt && app.engine.isRecordingMovie {
                     RecordingBadge()
