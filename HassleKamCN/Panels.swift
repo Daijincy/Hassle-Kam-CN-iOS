@@ -554,16 +554,6 @@ struct SettingsPanel: View {
                     }
 
                     section("界面与机身") {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("机身界面")
-                                .font(.system(size: 11.5, weight: .medium))
-                                .foregroundColor(HKColor.textPrimary)
-                            HStack(spacing: 6) {
-                                skinChip("XPAN 宽幅", skin: .xpan)
-                                skinChip("X2D II 中画幅", skin: .x2d)
-                            }
-                        }
-
                         Toggle(isOn: bind(\.bodyGreen)) {
                             settingLabel("X2D 苔绿机身", detail: "X2D 界面下的握柄与机身配色")
                         }
@@ -635,21 +625,6 @@ struct SettingsPanel: View {
                 .padding(.bottom, 22)
             }
         }
-    }
-
-    private func skinChip(_ title: String, skin: CameraSkin) -> some View {
-        Button {
-            app.settings.skin = skin
-            app.showToast(skin == .xpan ? "XPAN 界面 · 65:24" : "Hassleblad X2D II 界面")
-        } label: {
-            Text(title)
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundColor(app.settings.skin == skin ? .black : HKColor.textPrimary)
-                .padding(.horizontal, 12)
-                .frame(height: 26)
-                .background(Capsule().fill(app.settings.skin == skin ? HKColor.orange : Color.white.opacity(0.08)))
-        }
-        .buttonStyle(.plain)
     }
 
     private func settingLabel(_ title: String, detail: String) -> some View {
@@ -821,7 +796,7 @@ struct GuidePanel: View {
                         guideLine("双指捏合：1×–8× 变焦；点按取景器底部倍率可快速切 1× / 2×")
                         guideLine("在取景器左侧刻度上下拖动：调整曝光补偿 EV（-2.0 ~ +2.0）")
                         guideLine("顶部 ⚙ 设置；⚡ 闪光灯；☀ 开关 LUNA.HDR")
-                        guideLine("“XPAN ›” 切换到 X2D II 机身界面；机身左上角 “‹ XPAN” 切回")
+                        guideLine("X2D II 机身左上方光圈钮打开设置，可切换 4:3 / 16:9 画幅")
                         guideLine("右上角滤镜胶囊或 LUT 打开调色面板；「LUT」支持 19 款滤镜与强度调节")
                         guideLine("双重曝光：拍第一张后画面半透明叠加，再拍第二张自动“滤色”合成")
                         guideLine("LUNA 动态照片：录制约 3 秒短片并保存到相册")
@@ -874,7 +849,7 @@ struct GuidePanel: View {
                         .font(.system(size: 10.5, weight: .bold))
                         .kerning(1.2)
                         .foregroundColor(HKColor.orange)
-                    Text("Hassle Kam CN（iOS）是对 Bai-2008/Hassle-Kam-CN 安卓汉化版的非官方 iOS 重构：保持相同的 XPAN 宽幅 / X2D II 机身两套界面、8 种拍摄模式与 19 款滤镜；所有取景、滤镜、多帧合成与相框水印均在本机离线完成。仅供学习交流，与 Hasselblad 哈苏官方无关。")
+                    Text("Hassle Kam CN（iOS）是对 Bai-2008/Hassle-Kam-CN 安卓汉化版的非官方 iOS 重构：采用 X2D II 机身操作界面、8 种拍摄模式与 19 款滤镜；所有取景、滤镜、多帧合成与相框水印均在本机离线完成。仅供学习交流，与 Hasselblad 哈苏官方无关。")
                         .font(.system(size: 10.5))
                         .foregroundColor(HKColor.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -936,10 +911,10 @@ struct WelcomeOverlay: View {
                     Text("Hassle Kam CN")
                         .font(.system(size: 30, weight: .heavy, design: .serif))
                         .foregroundColor(.white)
-                    Text("掌上哈苏 · XPAN 宽幅与 X2D II 中画幅")
+                    Text("掌上哈苏 · X2D II 中画幅操作界面")
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundColor(HKColor.orange)
-                    FeatureLine(icon: "camera.viewfinder", text: "65:24 宽幅横屏取景，白色机械快门一键成片")
+                    FeatureLine(icon: "camera.viewfinder", text: "4:3 / 16:9 中画幅横屏取景，金色 H 机械快门一键成片")
                     FeatureLine(icon: "square.stack.3d.up.fill", text: "普通 / LUNA 高质量 / HQ RAW / LUNA UP")
                     FeatureLine(icon: "moon.stars.fill", text: "夜景 ART、双重曝光与约 3 秒动态照片")
                     FeatureLine(icon: "camera.filters", text: "19 款胶片滤镜 + 哈苏风格相框与参数水印")
