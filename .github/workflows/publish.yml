@@ -1,11 +1,12 @@
 name: Publish IPA to Release
 
 on:
-  workflow_run:
-    workflows: ["Build iOS IPA"]
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      run_id:
+        description: Build workflow run id to publish
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -13,17 +14,12 @@ permissions:
 
 jobs:
   publish:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Resolve build run id
         id: rid
         run: |
-          if [ "${{ github.event_name }}" = "workflow_run" ]; then
-            echo "run_id=${{ github.event.workflow_run.id }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "run_id=51110560893" >> "$GITHUB_OUTPUT"
-          fi
+          echo "run_id=${{ github.event.inputs.run_id }}" >> "$GITHUB_OUTPUT"
       - name: Download IPA artifact from successful build
         uses: actions/download-artifact@v4
         with:
@@ -33,19 +29,17 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Check artifact
         run: ls -la dist
-      - name: Publish to v1.1.4
+      - name: Publish to v1.1.5
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.4
-          name: Hassle Kam CN iOS v1.1.4
+          tag_name: v1.1.5
+          name: Hassle Kam CN iOS v1.1.5
           files: dist/*.ipa
           append_body: true
           body: |
-            ## v1.1.4（2026-12-23）
-            - 根视图忽略安全区全屏铺满，横屏不再出现左右黑边导致整机 HUD 缩小
-            - X2D II 握柄按安卓实拍重新校准：握柄 427.5×496.5 design（31 圆角），LUT / EV / 光圈 / 模式胶囊 / 焦段 / 红点 / 快门全部按原版归一化坐标复位
-            - 皮革贴图补上安卓 IlO0I 的 ColorMatrix(0.66, 0.76, 0.56) 压暗处理，顶部/左侧叠加改为原版黑色渐隐（0.40 / 0.333），去除多余高光
-            - 焦段圆钮补上 l0IO sizeScale 1.052，直径与 42dp 行距和原版一致
-            - EV 刻度条按 IlO00 修正：中心 3.5dp—边缘 5dp 内缩、去掉额外透明度衰减、增加两端暗角与 30%~48% 镜面高光带，橙三角下移到胶囊顶边
-            - 金色 H 快门按安卓 onDraw 取 0.92 内缩（114 design）并右移对准原版位置
-            - 发布工作流同步更新为 v1.1.4
+            ## v1.1.5（2026-12-23）
+            - 修复 EV 刻度条镜面高光渐变，不再整条泛白；两端暗角与 30%~48% 暗带按安卓 IlO00 正确绘制
+            - 皮革贴图仅在绿色限定版（x2d_green）才应用 ColorMatrix，默认恢复中性灰黑皮革
+            - 红点录像键常态颜色改为安卓原版 0xFF9A1B1B，录制时才变为 0xFFFF3B30
+            - X2D 握柄尺寸/控件位置、焦段 sizeScale、快门 0.92 内缩、全屏 ignoresSafeArea 等 v1.1.4 改动全部保留
+            - 发布流程改为由同步工作流在构建成功后显式发布，避免旧提交产物覆盖 Release
